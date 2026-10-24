@@ -12,6 +12,7 @@ declare const io: (opts?: unknown) => KlaxonSocket;
 interface KlaxonSocket {
     on(event: string, cb: (...args: unknown[]) => void): void;
     emit(event: string, ...args: unknown[]): void;
+    connected?: boolean;
 }
 
 export interface IBuzzQueueEntry {
@@ -402,6 +403,9 @@ export class KlaxonClient {
     public staffAnswers: IStaffAnswers | null = null;
     private joinedOnce = false;
     public lastState: IPublicRoomState | undefined;
+    // Server clock minus this one, from the last join: room times (an answer's
+    // `at`) are the server's, so "how long ago" is measured against its clock.
+    public clockOffset = 0;
     public messages: IDirectorMessage[] = [];
 
     constructor(code: string) {
@@ -525,6 +529,7 @@ export class KlaxonClient {
                         denyReason?: string;
                         error?: string;
                         modaqState?: { seq: number; round: string; hasGame: boolean } | null;
+                        serverTime?: number;
                     }) => {
                         if (!resp || !resp.ok) {
                             const message =
@@ -553,6 +558,9 @@ export class KlaxonClient {
                             this.refreshSharedGame();
                         }
                         this.joinedOnce = true;
+                        if (typeof resp.serverTime === "number") {
+                            this.clockOffset = resp.serverTime - Date.now();
+                        }
                         if (resp.state) {
                             this.lastState = resp.state;
                             for (const l of this.listeners) l(resp.state);
@@ -791,6 +799,37 @@ export class KlaxonClient {
         });
     }
 
+    // Files the game with Klaxon. Over this page's live connection first: the
+    // server accepted this moderator when they joined, so nothing has to be
+    // proved again. The REST call is the fallback for a dropped connection.
+    // Throws with the reason only when both fail.
+    public async saveGame(round: string, qbj: unknown, inProgress = false, currentQuestion?: number): Promise<void> {
+        const viaSocket = await new Promise<{ ok?: boolean; error?: string }>((resolve) => {
+            const s = this.socket;
+            if (s == undefined || s.connected === false) {
+                resolve({ error: "not_connected" });
+                return;
+            }
+            const timer = setTimeout(() => resolve({ error: "timed_out" }), 15000);
+            s.emit(
+                "reader_action",
+                { action: "save_game", round, qbj, inProgress, currentQuestion },
+                (res: { ok?: boolean; error?: string } | undefined) => {
+                    clearTimeout(timer);
+                    resolve(res ?? {});
+                }
+            );
+        });
+        if (viaSocket.ok) {
+            return;
+        }
+        // A refusal on the merits (not this moderator's round) won't change over REST.
+        if (viaSocket.error === "not_your_round" || viaSocket.error === "missing_qbj") {
+            throw new Error(viaSocket.error);
+        }
+        await KlaxonApi.saveExport(this.code, this.token, round, qbj, inProgress, currentQuestion);
+    }
+
     // MASSINGER pick/ban actions ride the staff-gated reader_action channel.
     // Resolves with the server's ack so the UI can surface rule violations.
     public massinger(payload: Record<string, unknown>): Promise<{ ok?: boolean; error?: string }> {
@@ -906,7 +945,7 @@ export const KlaxonApi = {
         return rest("POST", `/api/tournaments/${tcode}/access`, { sessionToken: sessionToken() });
     },
     savePacket(code: string, token: string | null, round: string, packet: unknown): Promise<{ round: string }> {
-        return rest("POST", `/api/rooms/${code}/packets`, { token, round, packet });
+        return rest("POST", `/api/rooms/${code}/packets`, { token, sessionToken: sessionToken(), round, packet });
     },
     saveExport(
         code: string,
@@ -916,7 +955,7 @@ export const KlaxonApi = {
         inProgress = false,
         currentQuestion?: number
     ): Promise<{ filename: string }> {
-        return rest("POST", `/api/rooms/${code}/export`, { token, round, qbj, inProgress, currentQuestion });
+        return rest("POST", `/api/rooms/${code}/export`, { token, sessionToken: sessionToken(), round, qbj, inProgress, currentQuestion });
     },
     getTiebreakers(code: string, token: string | null): Promise<{ tiebreakers: ITiebreakerItem[] }> {
         return rest("GET", `/api/rooms/${code}/tiebreakers?${q(token)}`);
@@ -926,7 +965,7 @@ export const KlaxonApi = {
         token: string | null,
         body: { tbRound: string; questionNumber: number; gameRound: string; teams: string[] }
     ): Promise<{ ok: boolean }> {
-        return rest("POST", `/api/rooms/${code}/tiebreaker-used`, { token, ...body });
+        return rest("POST", `/api/rooms/${code}/tiebreaker-used`, { token, sessionToken: sessionToken(), ...body });
     },
     getErrata(code: string, token: string | null): Promise<{ errata: IServerErratum[] }> {
         return rest("GET", `/api/rooms/${code}/errata?${q(token)}`);
@@ -937,7 +976,7 @@ export const KlaxonApi = {
         round: string,
         entries: IServerErratum[]
     ): Promise<{ errata: IServerErratum[] }> {
-        return rest("PUT", `/api/rooms/${code}/errata`, { token, round, entries });
+        return rest("PUT", `/api/rooms/${code}/errata`, { token, sessionToken: sessionToken(), round, entries });
     },
     getTournament(tcode: string): Promise<ITournamentInfo> {
         return rest("GET", `/api/tournaments/${tcode}`);

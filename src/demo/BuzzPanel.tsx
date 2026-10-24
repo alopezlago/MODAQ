@@ -1,4 +1,5 @@
 import * as React from "react";
+import { requestProtestRecord } from "./protestRecord";
 import {
     KlaxonApi,
     IBuzzQueueEntry,
@@ -755,6 +756,41 @@ function ProtestList(props: { client: KlaxonClient; protests: IProtest[] }): JSX
         [client]
     );
 
+    // Record the protest in MODAQ: MODAQ opens its own protest dialog on that
+    // question with the team and the teams' case filled in. Klaxon marks it
+    // filed once MODAQ's game has it (the server watches the protests MODAQ
+    // sends), so a cancelled dialog leaves it open.
+    const [couldntRecord, setCouldntRecord] = React.useState<string | null>(null);
+    const record = React.useCallback(async (p: IProtest) => {
+        const said = p.statements.map((s) => `${s.side === "for" ? "For" : "Against"} (${s.name}): ${s.text}`);
+        const reason = [
+            `${p.reasonLabel ?? "Protest"}${p.rule ? ` (ACF ${p.rule})` : ""}.`,
+            ...said,
+        ]
+            .join(" ")
+            .slice(0, 2000);
+        setBusy(p.id);
+        const error = await requestProtestRecord({
+            cycle: p.cycle,
+            part: p.part === "bonus" ? "bonus" : "tossup",
+            teamName: p.byTeam,
+            reason,
+        });
+        setBusy(null);
+        setCouldntRecord(error ? p.id : null);
+        setNote(
+            error
+                ? errorText(error, {
+                      no_game: "No game open in MODAQ.",
+                      no_question: "MODAQ doesn't have that question.",
+                      no_bonus: "MODAQ has no bonus on that question.",
+                      no_team: `MODAQ has no team called ${p.byTeam}.`,
+                      already_recorded: "MODAQ already has a protest on every part of that bonus.",
+                  }) + " Record it in MODAQ yourself, then mark it filed."
+                : "Fill in MODAQ's protest dialog and save it."
+        );
+    }, []);
+
     // The question the room is being shown comes from the packet MODAQ has
     // loaded — the players' side has never had the text.
     const showQuestion = React.useCallback(
@@ -821,8 +857,13 @@ function ProtestList(props: { client: KlaxonClient; protests: IProtest[] }): JSX
                                     </button>
                                 )}
                                 {p.status === "open" && (
-                                    <button disabled={busy === p.id} onClick={() => void act("protest_file", p.id)}>
+                                    <button disabled={busy === p.id} onClick={() => void record(p)}>
                                         Complete lodging protest
+                                    </button>
+                                )}
+                                {p.status === "open" && couldntRecord === p.id && (
+                                    <button disabled={busy === p.id} onClick={() => void act("protest_file", p.id)}>
+                                        Mark filed
                                     </button>
                                 )}
                                 {p.status === "filed" && !p.questionShown && (
@@ -854,7 +895,7 @@ const PROTEST_STATUS_WORD: Record<string, string> = {
 };
 const PROTEST_NEXT_STEP: Record<string, string> = {
     lodged: "At the next break, let both teams write their case.",
-    open: "Record the protest in MODAQ, then press Complete lodging protest.",
+    open: "When both teams have had their say, press Complete lodging protest.",
 };
 
 // Whether a key event targets a text field, where "r" should be typed rather
@@ -1845,6 +1886,23 @@ export function SubmittedAnswers(props: {
     // Once what's in the box is what they sent, the sent card says it.
     const lastSent = [...said].reverse().find((s) => s.playerId === floor)?.text;
     const showLive = floor != null && props.state?.answers != undefined && typed !== lastSent;
+    // Once they start changing it, the sent card says how long ago it was sent,
+    // so it's clear which came first. Ticks while the box is open.
+    const changing = showLive && lastSent != undefined;
+    const [now, setNow] = React.useState(() => Date.now());
+    React.useEffect(() => {
+        if (!changing) {
+            return undefined;
+        }
+        setNow(Date.now());
+        const t = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(t);
+    }, [changing]);
+    const ago = (at: number): string => {
+        const secs = Math.max(0, Math.round((now + (client?.clockOffset ?? 0) - at) / 1000));
+        return secs < 60 ? `${secs}s ago` : `${Math.floor(secs / 60)}m ${secs % 60}s ago`;
+    };
+    const lastSentIndex = said.map((s) => s.playerId).lastIndexOf(floor ?? "");
 
     if (said.length === 0 && !showLive) {
         return null;
@@ -1865,6 +1923,7 @@ export function SubmittedAnswers(props: {
                 <div key={`${s.at}-${i}`} className={"kx-said-card" + (i === said.length - 1 ? " kx-said-latest" : "")}>
                     <span className="kx-said-who">{nameOf(s.playerId)}</span>
                     <span className="kx-said-text">{s.text}</span>
+                    {changing && i === lastSentIndex && <span className="kx-said-ago">sent {ago(s.at)}</span>}
                 </div>
             ))}
         </div>

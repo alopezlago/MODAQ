@@ -19,6 +19,7 @@ import * as QBJ from "../qbj/QBJ";
 import { getReadAlongDiagnostics } from "../speech/ReadAlongDiagnostics";
 import { setPreferredVoskModelUrl } from "../speech/VoskSpeechEngine";
 import { BuzzPanel, SubmittedAnswers } from "./BuzzPanel";
+import { useProtestRequest } from "./protestRecord";
 import { checkMassingerPacket, IMassingerCheck, MASSINGER_TARGET, subcatOf } from "./massingerCheck";
 import { pruneOldRoundTimings, useScorecard } from "./Scorecard";
 import {
@@ -418,7 +419,10 @@ function useGameSync(
                 return;
             }
             const key = teamsKey(teams);
-            if (key === lastKey.current) {
+            // Same teams as last sent, unless the room has since let go of them:
+            // Next packet clears the room's roster, and a previous game loaded
+            // after it has the very teams sent before, so they go up again.
+            if (key === lastKey.current && client.lastState?.roster) {
                 return;
             }
             lastKey.current = key;
@@ -663,11 +667,7 @@ function PreviousGames(props: {
         return (
             <div className="mod-prev">
                 <h3>Previous games in this room</h3>
-                <p className="hint">
-                    {loaded
-                        ? "No finished games yet."
-                        : "Loading…"}
-                </p>
+                <p className="hint">{loaded ? "No finished games yet." : "Loading…"}</p>
             </div>
         );
     }
@@ -701,9 +701,7 @@ function PreviousGames(props: {
                     </li>
                 ))}
             </ul>
-            <p className="hint">
-                Load a game to fix or re-export it.
-            </p>
+            <p className="hint">Load a game to fix or re-export it.</p>
             {msg && <p className="msg">{msg}</p>}
         </div>
     );
@@ -859,9 +857,13 @@ function useKlaxonDark(): [boolean, (dark: boolean) => void] {
 function KlaxonModaq(props: React.ComponentProps<typeof ModaqControl>): JSX.Element {
     const [dark, setDark] = useKlaxonDark();
     const [deviceSettings, onDeviceSettingsChange] = useAccountModaqSettings();
+    // Klaxon's protest panel asking MODAQ to record a protest (protestRecord.ts)
+    const [protestRequest, onProtestRequestResult] = useProtestRequest();
     return (
         <ModaqControl
             {...props}
+            protestRequest={protestRequest}
+            onProtestRequestResult={onProtestRequestResult}
             promptIfOld={false}
             darkMode={dark}
             onDarkModeChange={setDark}
@@ -1233,9 +1235,7 @@ function ModeratorBody(): JSX.Element {
                     return;
                 }
                 if (error.denyReason === "not_logged_in") {
-                    setFatal(
-                        "Sign in with your reader account to moderate this room."
-                    );
+                    setFatal("Sign in with your reader account to moderate this room.");
                     setSignInUrl(`/account?return=${encodeURIComponent(`/modaq?room=${code}`)}`);
                 } else if (error.denyReason === "not_approved" && error.state?.tournamentCode) {
                     // Known account, not approved yet: offer the request-access
@@ -1245,9 +1245,7 @@ function ModeratorBody(): JSX.Element {
                     setPhase("account");
                     return;
                 } else if (error.denyReason === "not_approved") {
-                    setFatal(
-                        "Your account isn't approved for this tournament. Ask the director to add you."
-                    );
+                    setFatal("Your account isn't approved for this tournament. Ask the director to add you.");
                 } else {
                     setFatal(error.message);
                 }
@@ -1667,9 +1665,7 @@ function ModeratorBody(): JSX.Element {
                         })}
                     </div>
                 ) : (
-                    <p className="hint">
-                        No packet released to this room yet. Choose your own file below.
-                    </p>
+                    <p className="hint">No packet released to this room yet. Choose your own file below.</p>
                 )}
 
                 <label htmlFor="packet">
@@ -1701,9 +1697,7 @@ function ModeratorBody(): JSX.Element {
                 </p>
 
                 {centralRoster ? (
-                    <p className="hint">
-                        Using the tournament roster ({teams.length} teams).
-                    </p>
+                    <p className="hint">Using the tournament roster ({teams.length} teams).</p>
                 ) : (
                     <>
                         <label htmlFor="roster">Roster (optional, .qbj / .json)</label>
@@ -2012,9 +2006,7 @@ function ConnectedPlayers(props: {
                 </ul>
             )}
             {unplaced > 0 && (
-                <p className="hint">
-                    Players with no team can buzz but can&apos;t pick. Put them on a team above.
-                </p>
+                <p className="hint">Players with no team can buzz but can&apos;t pick. Put them on a team above.</p>
             )}
         </div>
     );
@@ -2360,8 +2352,8 @@ function TeamLobby(props: {
                                         <li key={issue.kind}>{issue.text}</li>
                                     ))}
                                 </ul>
-                                If that&apos;s wrong, ask the director to fix the packet and Replace it. Then
-                                restart the round.
+                                If that&apos;s wrong, ask the director to fix the packet and Replace it. Then restart
+                                the round.
                             </div>
                         </div>
                     )}
@@ -2377,8 +2369,8 @@ function TeamLobby(props: {
                                             <li key={issue.kind + issue.text}>{issue.text}</li>
                                         ))}
                                     </ul>
-                                    The pick/ban works, but the board may look off. The director can fix the packet
-                                    and Replace it.
+                                    The pick/ban works, but the board may look off. The director can fix the packet and
+                                    Replace it.
                                 </div>
                             )}
                             {control !== "random" && (
@@ -3104,9 +3096,7 @@ function PickBan(props: {
                         <button onClick={onCancel}>Back to setup</button>
                     </div>
                     {editing && (
-                        <p className="hint">
-                            “Clear” undoes a subcategory&apos;s protect and bans. Later picks stay.
-                        </p>
+                        <p className="hint">“Clear” undoes a subcategory&apos;s protect and bans. Later picks stay.</p>
                     )}
                     <p className="msg">{msg}</p>
                 </div>
@@ -3241,6 +3231,8 @@ function Reading(props: {
     // final, downloads a backup copy (the game and every buzz), and moves on.
     const lastQbjRef = React.useRef<IMatch | undefined>(undefined);
     const savingRef = React.useRef(false);
+    // The game last downloaded as a backup, so a retried save doesn't download it twice.
+    const backedUpRef = React.useRef<IMatch | undefined>(undefined);
     const [saving, setSaving] = React.useState(false);
     const nextGame = React.useCallback(async () => {
         if (savingRef.current) return;
@@ -3259,8 +3251,24 @@ function Reading(props: {
         setSaving(true);
         try {
             if (played && qbj) {
-                await KlaxonApi.saveExport(code, token, round, qbj, false);
-                await downloadGameBackup(client, round, qbj);
+                // The copy on this computer comes first and never depends on
+                // Klaxon: whatever happens to the save, the game is kept.
+                if (backedUpRef.current !== qbj) {
+                    await downloadGameBackup(client, round, qbj);
+                    backedUpRef.current = qbj;
+                }
+                try {
+                    await client.saveGame(round, qbj, false);
+                } catch (error) {
+                    const goOn = window.confirm(
+                        `Couldn't save the game to Klaxon (${
+                            (error as Error).message
+                        }). A copy is saved on this computer.\n\nOK: go on to the next game anyway.\nCancel: stay on this game and try again.`
+                    );
+                    if (!goOn) {
+                        return;
+                    }
+                }
             }
             try {
                 localStorage.removeItem("bz_modaqLive:" + code);
@@ -3268,12 +3276,6 @@ function Reading(props: {
                 /* ignore */
             }
             onChange();
-        } catch (error) {
-            window.alert(
-                `Couldn't save the game to Klaxon (${
-                    (error as Error).message
-                }). It's still here. Try again in a moment.`
-            );
         } finally {
             savingRef.current = false;
             setSaving(false);
@@ -3409,9 +3411,7 @@ function Reading(props: {
                 <DirectorMessages client={client} />
                 {config.board && !hostStart?.confirm && (
                     <details className="ms-reading-summary">
-                        <summary>
-                            MASSINGER pick/ban · {massingerRemaining(config.board)} questions
-                        </summary>
+                        <summary>MASSINGER pick/ban · {massingerRemaining(config.board)} questions</summary>
                         {/* After a reload there's no going back: the pick/ban screen isn't loaded. */}
                         <PickBanSummary board={config.board} onEdit={config.onEditPickBan ? editPickBan : undefined} />
                     </details>
@@ -3789,7 +3789,7 @@ function NextPacketPanel(props: {
     return (
         <div className="mod-prev mod-nextpacket" role="dialog" aria-label="Next packet">
             <h3>Next packet</h3>
-            {props.played && <p className="hint">Stats downloaded and saved in Previous games.</p>}
+            {props.played && <p className="hint">A copy also goes in Previous games.</p>}
             <label className="mod-np-choice">
                 <input type="radio" name="np-keep" checked={keep} onChange={() => setKeep(true)} />
                 <span>
@@ -3806,14 +3806,13 @@ function NextPacketPanel(props: {
                 <label className="mod-np-choice mod-np-evening">
                     <input type="checkbox" checked={evening} onChange={(e) => setEvening(e.target.checked)} />
                     <span>
-                        <strong>Keep a running total for the evening.</strong> Each player&apos;s points across
-                        packets.
+                        <strong>Keep a running total for the evening.</strong> Each player&apos;s points across packets.
                     </span>
                 </label>
             )}
             <div className="mod-np-actions">
                 <button className="mod-endgame" disabled={props.busy} onClick={() => props.onGo(keep, evening)}>
-                    Next packet →
+                    {props.played ? "Download stats and start next packet →" : "Start next packet →"}
                 </button>
                 <button onClick={props.onCancel} disabled={props.busy}>
                     Cancel
@@ -3874,11 +3873,7 @@ function EveningTotals(props: { evening: IEveningSummary; onReset: () => void })
             )}
             <button
                 onClick={() => {
-                    if (
-                        window.confirm(
-                            "Reset tonight's totals to zero? Previous games stay."
-                        )
-                    ) {
+                    if (window.confirm("Reset tonight's totals to zero? Previous games stay.")) {
                         props.onReset();
                     }
                 }}
@@ -4047,14 +4042,12 @@ const WITHDRAW_CHOICES: { value: WithdrawMode; label: string; detail: string }[]
     {
         value: "typed",
         label: "Type your answer first",
-        detail:
-            "Everyone in the queue types an answer first. Withdrawing is free until you commit to one.",
+        detail: "Everyone in the queue types an answer first. Withdrawing is free until you commit to one.",
     },
     {
         value: "rationed",
         label: "One free withdraw, then a wait",
-        detail:
-            "Free, but not twice in a row.",
+        detail: "Free, but not twice in a row.",
     },
 ];
 
@@ -4436,8 +4429,7 @@ function TournamentShootoutSetup(props: {
                         <p className="hint">Loading the tournament&apos;s packets…</p>
                     ) : packets.length === 0 ? (
                         <p className="hint">
-                            No packets yet. Upload and release them on the director&apos;s Packets tab, then
-                            refresh.
+                            No packets yet. Upload and release them on the director&apos;s Packets tab, then refresh.
                         </p>
                     ) : (
                         <ol className="so-packets">
@@ -4652,7 +4644,7 @@ function ShootoutReading(props: {
         const id = gamePacket.current;
         if (!g || !id) return;
         try {
-            await KlaxonApi.saveExport(code, client.token, id, g.args[0], g.inProgress, g.question);
+            await client.saveGame(id, g.args[0], g.inProgress, g.question);
         } catch {
             /* the live sync has saved all but the last change */
         }
@@ -4939,9 +4931,7 @@ function ShootoutReading(props: {
                 {/* Not once the game is over: everyone was sent home, so an
                     empty room is the point, not a link to go and send. */}
                 {gameLoaded && here === 0 && roomState?.ended == undefined && (
-                    <p className="so-status">
-                        Nobody has joined yet. Send the player link.
-                    </p>
+                    <p className="so-status">Nobody has joined yet. Send the player link.</p>
                 )}
                 {!staging && (
                     <KlaxonModaq
@@ -5048,6 +5038,10 @@ function AccountGate(props: { tcode: string; onApproved: () => void; strict?: bo
                     ? "Password must be at least 6 characters."
                     : (e as Error).message === "bad_username"
                     ? "Username must be 3–30 letters/numbers."
+                    : (e as Error).message === "too_many_attempts"
+                    ? "Too many wrong passwords. Try again in 15 minutes."
+                    : (e as Error).message === "too_many_accounts"
+                    ? "Too many new accounts from here. Try again in an hour."
                     : "Could not sign in: " + (e as Error).message
             );
         }

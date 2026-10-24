@@ -3203,3 +3203,14 @@ a.kx-crumb:hover {
     margin-top: 2px;
     font-style: italic;
 }
+
+/* How long ago the sent answer went in, once the player starts changing it. */
+.kx-said-ago {
+    margin-left: auto;
+    padding-left: 12px;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--m-muted, #605e5c);
+    font-variant-numeric: tabular-nums;
+}

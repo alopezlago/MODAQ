@@ -17,7 +17,7 @@ import {
     IPalette,
 } from "@fluentui/react";
 import { AsyncTrunk, parseStore } from "mobx-sync";
-import { comparer, configure, reaction, runInAction } from "mobx";
+import { comparer, configure, reaction, runInAction, when } from "mobx";
 import { observer } from "mobx-react-lite";
 import he from "he";
 
@@ -196,6 +196,35 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
     // that reference changes. Starting a new game clears errata, since they
     // describe the packet that was just played, so re-seed the host's when that
     // happens -- they're the host's to keep, not the game's.
+    // A protest raised outside MODAQ: open MODAQ's own dialog for it.
+    const protestRequest: IProtestRequest | undefined = props.protestRequest;
+    const onProtestRequestResultRef = React.useRef(props.onProtestRequestResult);
+    onProtestRequestResultRef.current = props.onProtestRequestResult;
+    React.useEffect(() => {
+        if (protestRequest == undefined) {
+            return;
+        }
+
+        const result = openProtestRequest(appState, protestRequest);
+        onProtestRequestResultRef.current?.(protestRequest.key, result.error);
+        if (result.error != undefined || result.returnTo == undefined) {
+            return;
+        }
+
+        // Back to where the reader was once the dialog closes (saved or cancelled)
+        const returnTo = result.returnTo;
+        return when(
+            () => appState.uiState.dialogState.visibleDialog === ModalVisibilityStatus.None,
+            () =>
+                runInAction(() => {
+                    appState.uiState.setCycleIndex(returnTo.cycleIndex);
+                    appState.uiState.setShowingBonus(returnTo.showingBonus);
+                })
+        );
+        // Only a new request (a new key) opens the dialog again
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [appState, protestRequest?.key]);
+
     const hostErrata: IErratum[] | undefined = props.errata;
     React.useEffect(() => {
         if (hostErrata == undefined) {
@@ -786,6 +815,18 @@ export interface IGameUpdateProtest {
     givenAnswer: string;
 }
 
+/**
+ * A protest a team raised outside MODAQ (Klaxon's protest panel), to record in MODAQ's own protest dialog.
+ * `key` is new for each press, so the same protest can be asked for again.
+ */
+export interface IProtestRequest {
+    key: string;
+    cycle: number; // 1-based
+    part: "tossup" | "bonus";
+    teamName: string;
+    reason: string;
+}
+
 export interface IModaqControlProps {
     /**
      * If `true`, applies theming to the body, so the background in dark mode will be black evne outside of MODAQ
@@ -993,6 +1034,18 @@ export interface IModaqControlProps {
      * again whenever that changes.
      */
     onGameLoadedChange?: (loaded: boolean) => void;
+
+    /**
+     * Opens MODAQ's own tossup or bonus protest dialog for a protest raised elsewhere: MODAQ goes to that
+     * question, fills in the team and reason, and goes back to where the reader was once the dialog closes. The
+     * protest is only recorded if the reader saves the dialog.
+     */
+    protestRequest?: IProtestRequest;
+
+    /**
+     * Whether `protestRequest` opened the dialog (`error` undefined) or why it couldn't.
+     */
+    onProtestRequestResult?: (key: string, error?: string) => void;
 
     /**
      * Dark mode, for a host with a theme of its own to keep MODAQ in step with. Applied whenever it changes; MODAQ's
@@ -1737,3 +1790,82 @@ class ErrorBoundary extends React.Component<IErrorBoundaryProps, IErrorBoundaryS
 }
 
 export default ModaqControl;
+
+// Opens MODAQ's protest dialog for a protest raised outside MODAQ (see IModaqControlProps.protestRequest). Returns
+// an error code when it can't, or where the reader was, to go back to once the dialog closes.
+function openProtestRequest(
+    appState: AppState,
+    request: IProtestRequest
+): { error?: string; returnTo?: { cycleIndex: number; showingBonus: boolean } } {
+    const game = appState.game;
+    if (!game.isLoaded) {
+        return { error: "no_game" };
+    }
+
+    const cycleIndex: number = Math.floor(request.cycle) - 1;
+    const cycle: Cycle | undefined = game.cycles[cycleIndex];
+    if (cycleIndex < 0 || cycle == undefined) {
+        return { error: "no_question" };
+    }
+
+    // The team as MODAQ names it (Klaxon's may differ in case or spacing)
+    const wanted: string = request.teamName.trim().toLowerCase();
+    const teamName: string | undefined = game.teamNames.find((name) => name.trim().toLowerCase() === wanted);
+    const uiState = appState.uiState;
+    const returnTo = { cycleIndex: uiState.cycleIndex, showingBonus: uiState.showingBonus };
+
+    if (request.part === "bonus") {
+        const bonusIndex: number = game.getBonusIndex(cycleIndex);
+        const bonus: Bonus | undefined = bonusIndex >= 0 ? game.packet.bonuses[bonusIndex] : undefined;
+        if (cycle.bonusAnswer == undefined || bonus == undefined) {
+            return { error: "no_bonus" };
+        }
+
+        // The first part nobody has protested yet; the dialog lets the reader pick another
+        const open: number[] = cycle.getProtestableBonusPartIndexes(bonus.parts.length);
+        const missed: number | undefined = open.find((i) => (cycle.bonusAnswer?.parts[i]?.points ?? 0) <= 0);
+        const part: number | undefined = missed ?? open[0];
+        if (part == undefined) {
+            return { error: "already_recorded" };
+        }
+
+        runInAction(() => {
+            uiState.setCycleIndex(cycleIndex);
+            uiState.setShowingBonus(true);
+            uiState.setPendingBonusProtest(
+                teamName ?? cycle.bonusAnswer?.receivingTeamName ?? "",
+                bonusIndex,
+                part
+            );
+            if (uiState.pendingBonusProtestEvent != undefined) {
+                uiState.pendingBonusProtestEvent.reason = request.reason;
+            }
+        });
+        return { returnTo };
+    }
+
+    if (teamName == undefined) {
+        return { error: "no_team" };
+    }
+
+    const tossupIndex: number = game.getTossupIndex(cycleIndex);
+    if (tossupIndex < 0 || game.packet.tossups[tossupIndex] == undefined) {
+        return { error: "no_question" };
+    }
+
+    // Where the protesting team buzzed; a team protesting the other side's answer (ACF H.5.f) didn't, so the last
+    // buzz on the question
+    const buzzes = cycle.orderedBuzzes;
+    const own = buzzes.filter((buzz) => buzz.marker.player.teamName === teamName);
+    const at = own.length > 0 ? own[own.length - 1] : buzzes[buzzes.length - 1];
+    const position: number = at?.marker.position ?? 0;
+
+    runInAction(() => {
+        uiState.setCycleIndex(cycleIndex);
+        uiState.setPendingTossupProtest(teamName, tossupIndex, position);
+        if (uiState.pendingTossupProtestEvent != undefined) {
+            uiState.pendingTossupProtestEvent.reason = request.reason;
+        }
+    });
+    return { returnTo };
+}
