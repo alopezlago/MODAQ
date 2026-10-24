@@ -326,6 +326,8 @@ const teamsKey = (teams: IGameTeam[]): string => teams.map((t) => `${t.name}:${t
 interface IExportAs {
     round: string;
     inProgress: boolean;
+    atEnd?: boolean;
+    regulation?: number;
 }
 
 function useGameSync(
@@ -3296,6 +3298,9 @@ function Reading(props: {
         [config.rosters, config.gameFormat]
     );
 
+    // Read through a ref so the update callback below never changes with it.
+    const gameFormatRef = React.useRef(config.gameFormat);
+    gameFormatRef.current = config.gameFormat;
     const onGameUpdate = React.useCallback(
         (
             qbj: IMatch,
@@ -3327,7 +3332,11 @@ function Reading(props: {
                 lastUpdate,
                 {
                     round,
-                    inProgress: inProgress === true,
+                    // Live: always in progress. Only the moderator's save finalizes.
+                    inProgress: true,
+                    // MODAQ's view: the last question it will read (regulation over, no tie).
+                    atEnd: inProgress === false,
+                    regulation: gameFormatRef.current?.regulationTossupCount,
                 }
             );
         },
@@ -4583,7 +4592,7 @@ function ShootoutReading(props: {
                     if (lastGame.current) {
                         syncGame(...lastGame.current.args);
                     }
-                    await saveLast();
+                    await saveLast(true);
                     // Filed under the packet's own id, so reopening it finds it.
                     await client.archiveGame(leaving);
                 }
@@ -4639,12 +4648,14 @@ function ShootoutReading(props: {
 
     // The latest state of the game, kept as the packet's game on the server:
     // that's what the export at the end is built from.
-    async function saveLast(): Promise<void> {
+    // `final`: the moderator is leaving this game (next packet, another packet),
+    // which is what files it as finished; otherwise it goes up still in progress.
+    async function saveLast(final = false): Promise<void> {
         const g = lastGame.current;
         const id = gamePacket.current;
         if (!g || !id) return;
         try {
-            await client.saveGame(id, g.args[0], g.inProgress, g.question);
+            await client.saveGame(id, g.args[0], !final, g.question);
         } catch {
             /* the live sync has saved all but the last change */
         }
@@ -4655,6 +4666,8 @@ function ShootoutReading(props: {
     // drop its pending (debounced) update — every time anyone so much as buzzed.
     const packetsRef = React.useRef(packets);
     packetsRef.current = packets;
+    const formatRef = React.useRef(format);
+    formatRef.current = format;
     const onGameUpdate = React.useCallback(
         (
             qbj: IMatch,
@@ -4685,7 +4698,11 @@ function ShootoutReading(props: {
                 lastUpdate,
                 {
                     round: id,
-                    inProgress: inProgress === true,
+                    // Live: always in progress. Only the moderator's save finalizes.
+                    inProgress: true,
+                    // MODAQ's view: the last question it will read (regulation over, no tie).
+                    atEnd: inProgress === false,
+                    regulation: formatRef.current?.regulationTossupCount,
                 }
             );
             lastGame.current = {
@@ -4753,7 +4770,7 @@ function ShootoutReading(props: {
             if (lastGame.current) {
                 syncGame(...lastGame.current.args);
             }
-            await saveLast();
+            await saveLast(true);
             const leaving = gamePacket.current;
             if (leaving) {
                 await client.archiveGame(leaving);
