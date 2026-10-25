@@ -659,7 +659,9 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
                                 categories,
                                 answers,
                                 questions,
-                                appState.game.lastUpdate?.getTime?.()
+                                appState.game.lastUpdate?.getTime?.(),
+                                // The format the game is actually played under (whatever chose it).
+                                appState.game.gameFormat.regulationTossupCount
                             );
                         } catch {
                             /* a transient inconsistent state shouldn't crash the reader */
@@ -885,7 +887,10 @@ export interface IModaqControlProps {
         // When the game last changed (the game's own lastUpdate, which travels
         // with it to every screen sharing it): lets a host tell a late copy
         // of an older moment from the current one.
-        lastUpdate?: number
+        lastUpdate?: number,
+        // Tossups in regulation, from the game's own format: the rest of a
+        // longer packet is only read to break a tie.
+        regulationTossups?: number
     ) => void;
 
     /**

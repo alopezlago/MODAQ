@@ -51,6 +51,17 @@ export const EventViewer = observer(function EventViewer(): JSX.Element | null {
         return onRenderItemColumn(item, appState, index, column);
     };
 
+    // The questions to list: regulation, plus overtime only once the game is in
+    // it. While the score is tied (0-0 at the start of every game) MODAQ counts
+    // every question past regulation as a possible tiebreaker, so a 26-question
+    // packet listed 26 rows from question 1 when the game will most likely end
+    // at 20.
+    const playable = appState.activeGame.playableCycles;
+    const shownCycles = playable.slice(
+        0,
+        Math.max(appState.activeGame.gameFormat.regulationTossupCount, appState.uiState.cycleIndex + 1)
+    );
+
     const columns: IColumn[] = [
         {
             key: numberKey,
@@ -75,7 +86,7 @@ export const EventViewer = observer(function EventViewer(): JSX.Element | null {
             // TODO: Consider adding autoruns for scores/finalScore so we don't have to consider what context it's run
             // in. Just swapping scores with a scores2 value set during autorun didn't work initially, so it needs more
             // investigation.
-            data: appState.activeGame.scores.slice(0, appState.activeGame.playableCycles.length),
+            data: appState.activeGame.scores.slice(0, shownCycles.length),
         },
     ];
 
@@ -91,7 +102,7 @@ export const EventViewer = observer(function EventViewer(): JSX.Element | null {
         getSelectedIndices: () => [appState.uiState.cycleIndex],
         getSelectedCount: () => 1,
         isRangeSelected: (): boolean => false,
-        isAllSelected: () => appState.uiState.cycleIndex === appState.activeGame.playableCycles.length,
+        isAllSelected: () => appState.uiState.cycleIndex === shownCycles.length,
         isIndexSelected: (index) => index === appState.uiState.cycleIndex,
         isKeySelected: () => false,
         setAllSelected: dummyFunction,
@@ -142,7 +153,7 @@ export const EventViewer = observer(function EventViewer(): JSX.Element | null {
                 checkboxVisibility={CheckboxVisibility.hidden}
                 selectionMode={SelectionMode.single}
                 columns={columns}
-                items={appState.activeGame.playableCycles}
+                items={shownCycles}
                 onActiveItemChanged={activeItemChangedHandler}
                 onRenderItemColumn={renderColumnHandler}
                 selection={selection}

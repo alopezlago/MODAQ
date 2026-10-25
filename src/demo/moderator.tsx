@@ -301,8 +301,6 @@ function playClockTick(secondsLeft: number): void {
     }
 }
 
-const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
-
 // The teams (and their players, in order) out of a match QBJ — this is how the
 // teams the moderator entered in MODAQ's New Game dialog reach Klaxon, both to
 // seed the pick/ban and to link every buzzer to a real player.
@@ -346,7 +344,9 @@ function useGameSync(
     answers?: string[],
     questions?: string[],
     lastUpdate?: number,
-    exportAs?: IExportAs
+    exportAs?: IExportAs,
+    // Tossups in regulation, from the game's own format: the players' "Tossup N of M".
+    regulation?: number
 ) => void {
     const lastKey = React.useRef<string>("");
     const hadEvents = React.useRef<boolean>(false);
@@ -366,7 +366,8 @@ function useGameSync(
             answers?: string[],
             questions?: string[],
             lastUpdate?: number,
-            exportAs?: IExportAs
+            exportAs?: IExportAs,
+            regulation?: number
         ) => {
             const lists = {
                 // The whole packet's categories, in packet order. The server
@@ -391,6 +392,7 @@ function useGameSync(
                 protests: protests ?? [],
                 // Which of a shootout's packets this game is (null elsewhere).
                 packet: packetOf?.() ?? null,
+                regulation,
                 // The live stats file rides on this update rather than on a
                 // request of its own: it is the same QBJ.
                 ...(exportAs ? { export: exportAs } : {}),
@@ -1147,6 +1149,16 @@ function ModeratorBody(): JSX.Element {
     const [tournament, setTournament] = React.useState<ITournamentInfo | undefined>(undefined);
     const [tournamentFormat, setTournamentFormat] = React.useState<ITournamentFormat | undefined>(undefined);
     const [round, setRound] = React.useState<string>("1");
+    // Whether the moderator chose the packet on this visit to the setup screen.
+    // Nothing is picked for them: the round label is pre-filled (the schedule,
+    // the round just played), but reading the wrong packet is worse than one
+    // more click.
+    const [packetPicked, setPacketPicked] = React.useState<boolean>(false);
+    React.useEffect(() => {
+        if (phase === "setup") {
+            setPacketPicked(false);
+        }
+    }, [phase]);
     const [packetFile, setPacketFile] = React.useState<File | undefined>(undefined);
     const [setupMsg, setSetupMsg] = React.useState<string>("");
     const [starting, setStarting] = React.useState<boolean>(false);
@@ -1608,7 +1620,7 @@ function ModeratorBody(): JSX.Element {
     if (phase === "setup") {
         const scheduledRounds = (tournament?.schedule || []).filter((r) => r.room === code).map((r) => r.round);
         const trimmed = round.trim();
-        const releasedForRound = serverPackets.indexOf(trimmed) >= 0;
+        const releasedForRound = packetPicked && serverPackets.indexOf(trimmed) >= 0;
         // A file the moderator picked themselves wins over the tournament's
         // packet for this round, so say plainly which one will actually be read.
         const packetReady = !!packetFile || releasedForRound;
@@ -1616,6 +1628,7 @@ function ModeratorBody(): JSX.Element {
 
         const chooseRound = (r: string): void => {
             setRound(r);
+            setPacketPicked(true);
             setPacketFile(undefined); // going back to the tournament packet
             setSetupMsg("");
         };
@@ -1633,7 +1646,7 @@ function ModeratorBody(): JSX.Element {
                                 <button
                                     key={r}
                                     className={trimmed === r ? "chip selected" : "chip"}
-                                    aria-pressed={trimmed === r}
+                                    aria-pressed={packetPicked && trimmed === r}
                                     onClick={() => chooseRound(r)}
                                 >
                                     Round {r}
@@ -1647,7 +1660,7 @@ function ModeratorBody(): JSX.Element {
                 {serverPackets.length > 0 ? (
                     <div className="packet-choices" role="radiogroup" aria-label="Released tournament packets">
                         {serverPackets.map((r) => {
-                            const active = !packetFile && trimmed === r;
+                            const active = packetPicked && !packetFile && trimmed === r;
                             return (
                                 <button
                                     key={r}
@@ -1686,13 +1699,23 @@ function ModeratorBody(): JSX.Element {
                 />
 
                 <label htmlFor="round">Round label</label>
-                <input id="round" type="text" value={round} onChange={(e) => setRound(e.target.value)} />
+                <input
+                    id="round"
+                    type="text"
+                    value={round}
+                    onChange={(e) => {
+                        setRound(e.target.value);
+                        setPacketPicked(true); // typing a round's name chooses its packet
+                    }}
+                />
 
                 <p className={packetReady ? "packet-status ready hint" : "packet-status"}>
                     {packetFile
                         ? `Reading “${packetFile.name}” as round “${trimmed}”.`
                         : releasedForRound
                         ? `Reading the tournament packet for round “${trimmed}”.`
+                        : serverPackets.length > 0 && !packetPicked
+                        ? "Pick a packet to start."
                         : serverPackets.length > 0
                         ? `No packet for round “${trimmed}”. Pick a round above or choose a file.`
                         : "Choose a packet file to start."}
@@ -2816,239 +2839,315 @@ function PickBan(props: {
             ? `${board.teams[0]} won the coin flip and picks first.`
             : undefined;
 
+    // The kind of pick due now: one kind on a scheduled board, either on an older one.
+    const kind: "ban" | "protect" | "pick" = canBan && canProtect ? "pick" : canBan ? "ban" : "protect";
+    const timerState =
+        expired ? " expired" : secondsLeft != null && secondsLeft <= 5 ? " urgent" : secondsLeft != null && secondsLeft <= 10 ? " warn" : "";
+    const banIcon = (
+        <svg className="ms-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+    );
+    const shieldIcon = (
+        <svg className="ms-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+        </svg>
+    );
+    // Who banned a subcategory: the last ban on it.
+    const bannedBy = (label: string): string | undefined => {
+        for (let i = board.actions.length - 1; i >= 0; i--) {
+            const action = board.actions[i];
+            if (action.type === "ban" && action.label === label) {
+                return randomBans ? "random" : board.teams[action.team];
+            }
+        }
+        return undefined;
+    };
+    const lastBy = lastAction
+        ? randomBans
+            ? " · random bans"
+            : lastAction.by === "timeout"
+            ? " · time ran out, random pick"
+            : lastAction.by === "random"
+            ? " · random pick"
+            : lastAction.by && lastAction.by !== "moderator"
+            ? ` · ${lastAction.by}`
+            : " · by you"
+        : "";
+    // The whole order, for the column beside the board (scheduled boards only).
+    const orderSteps =
+        board.schedule && !randomBans
+            ? board.schedule.map((step, i) => ({
+                  n: i + 1,
+                  team: board.teams[step.team],
+                  type: step.type,
+                  picked: board.actions[i]?.label,
+                  state: i < board.actions.length ? "done" : i === board.actions.length && active ? "now" : "later",
+              }))
+            : undefined;
+    const renderOrder = (): JSX.Element => (
+        <ol className="ms-order-list">
+            {orderSteps?.map((step) => (
+                <li key={step.n} className={"ms-step " + step.state}>
+                    <span className="ms-step-n">{step.n}</span>
+                    <span className="ms-step-text">
+                        <b>{step.team}</b> {step.type}
+                        {step.state === "done" && step.picked && <span className="ms-step-what">{step.picked}</span>}
+                        {step.state === "now" && <span className="ms-step-now">now</span>}
+                    </span>
+                </li>
+            ))}
+        </ol>
+    );
+    const pick = (type: "ban" | "protect", label: string): void => {
+        void send({ action: "massinger_pick", type, label });
+    };
+
     return (
         <div className="mod-shell">
             <div className="mod-main">
-                <div className="mod-center mod-setup ms-screen">
-                    <div className="ms-title-row">
-                        <h1>MASSINGER pick/ban · Round {round}</h1>
-                        <PickSoundToggle />
+                <div className="mod-center mod-setup ms-screen ms-live">
+                    {/* One pinned bar: whose turn, what kind, the clock, both teams. */}
+                    <div className={"ms-bar" + (active ? " " + kind : " done")}>
+                        <div className="ms-bar-top">
+                            <h1 className="ms-eyebrow">MASSINGER pick/ban · Round {round}</h1>
+                            <span className="ms-bar-right">
+                                <span className="ms-left">
+                                    <b>{remaining} left</b> · playing to {board.target}
+                                </span>
+                                <PickSoundToggle />
+                            </span>
+                        </div>
+                        {active ? (
+                            <>
+                                <div className={"ms-turnline" + (expired ? " expired" : "")}>
+                                    <span className={"ms-kind " + kind}>{kind.toUpperCase()}</span>
+                                    <span className="ms-turnline-team">{board.teams[board.turn]}</span>
+                                    {secondsLeft != null && (
+                                        <span className={"ms-timer" + timerState} aria-label="Time left for this pick">
+                                            <span className="ms-timer-num">{expired ? "TIME’S UP" : `${secondsLeft}s`}</span>
+                                            <span className="ms-timer-bar">
+                                                <span style={{ width: `${(clockFraction * 100).toFixed(1)}%` }} />
+                                            </span>
+                                        </span>
+                                    )}
+                                </div>
+                                {coinFlipLine && <p className="ms-coinflip">{coinFlipLine}</p>}
+                                <div className="ms-teamcards">
+                                    {[0, 1].map((team) => {
+                                        const name = board.teams[team];
+                                        const on = team === board.turn;
+                                        const members = (roomState?.members ?? []).filter(
+                                            (m) =>
+                                                m.role === "player" &&
+                                                m.connected &&
+                                                normName(m.effectiveTeam) === normName(name)
+                                        );
+                                        return (
+                                            <div key={team} className={"ms-teamcard" + (on ? " on" : "")}>
+                                                <div className="ms-teamcard-main">
+                                                    <strong className="ms-teamcard-name">{name}</strong>
+                                                    <span className="ms-teamcard-who">
+                                                        {members.length === 0
+                                                            ? "No players connected"
+                                                            : members
+                                                                  .map((m) => `${m.isCaptain ? "★ " : ""}${m.rosterPlayer || m.name}`)
+                                                                  .join(", ")}
+                                                        {on && <b className="ms-teamcard-now"> · picking now</b>}
+                                                    </span>
+                                                </div>
+                                                {limited && (
+                                                    <span className="ms-teamcard-left">
+                                                        <span>
+                                                            <b>{massingerLeft(board, team, "ban")}</b>{" "}
+                                                            {massingerLeft(board, team, "ban") === 1 ? "ban" : "bans"} left
+                                                        </span>
+                                                        <span>
+                                                            <b>{massingerLeft(board, team, "protect")}</b>{" "}
+                                                            {massingerLeft(board, team, "protect") === 1 ? "protect" : "protects"} left
+                                                        </span>
+                                                    </span>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </>
+                        ) : (
+                            <p className="ms-doneline">
+                                {randomBans ? "Random bans drawn" : "Pick/ban complete"}. {remaining} questions left.
+                                {remaining > board.target ? " All bans used." : ""}
+                            </p>
+                        )}
                     </div>
 
-                    {active ? (
-                        <>
-                            {/* Whose turn, and what they're doing: the loudest thing on the screen. */}
-                            <div
-                                className={
-                                    "ms-turnbig " +
-                                    (canBan && !canProtect ? "ban" : canProtect && !canBan ? "protect" : "pick") +
-                                    (expired ? " expired" : "")
-                                }
-                            >
-                                <span className="ms-turnbig-team">{board.teams[board.turn]}</span>
-                                <span className="ms-turnbig-kind">
-                                    {canBan && canProtect ? "PICK" : canBan ? "BAN" : "PROTECT"}
-                                </span>
-                            </div>
-                            {coinFlipLine && <p className="ms-coinflip">{coinFlipLine}</p>}
-                            {secondsLeft != null && (
-                                <div className={clockClass} aria-label="Time left for this pick">
-                                    <div className="ms-bigclock-num">{expired ? "TIME’S UP" : secondsLeft}</div>
-                                    <div className="ms-bigclock-bar">
-                                        <span style={{ width: `${(clockFraction * 100).toFixed(1)}%` }} />
-                                    </div>
-                                </div>
-                            )}
-                            <div className="ms-teamcards">
-                                {[0, 1].map((team) => {
-                                    const name = board.teams[team];
-                                    const on = team === board.turn;
-                                    const members = (roomState?.members ?? []).filter(
-                                        (m) =>
-                                            m.role === "player" &&
-                                            m.connected &&
-                                            normName(m.effectiveTeam) === normName(name)
-                                    );
-                                    return (
-                                        <div key={team} className={"ms-teamcard" + (on ? " on" : "")}>
-                                            <div className="ms-teamcard-head">
-                                                <strong>{name}</strong>
-                                                {on && <span className="ms-teamcard-badge">PICKING</span>}
+                    {/* The board, right under the bar, with the order beside it on a wide screen. */}
+                    <div className={"ms-body" + (orderSteps ? " has-order" : "")}>
+                        <ul className="ms-list ms-tiles">
+                            {board.subcats.map((subcat) => {
+                                const left = subcat.indexes.length - subcat.banned;
+                                const isProtected = subcat.protectedBy != null;
+                                const gone = left === 0;
+                                const touched = isProtected || subcat.banned > 0;
+                                const justHit =
+                                    flash?.label === subcat.label
+                                        ? flash.type === "ban"
+                                            ? " just-banned"
+                                            : " just-protected"
+                                        : "";
+                                const mark = gone ? (
+                                    <span className="ms-tag ban">
+                                        {banIcon}
+                                        {bannedBy(subcat.label) ?? "banned"}
+                                    </span>
+                                ) : isProtected ? (
+                                    <span className="ms-tag protect">
+                                        {shieldIcon}
+                                        {board.teams[subcat.protectedBy!]}
+                                    </span>
+                                ) : subcat.banned > 0 ? (
+                                    <span className="ms-tag part">
+                                        {subcat.banned} of {subcat.indexes.length} banned
+                                    </span>
+                                ) : subcat.indexes.length > 1 ? (
+                                    <span className="ms-tile-count">×{subcat.indexes.length}</span>
+                                ) : null;
+                                const open = active && !gone && !isProtected && !editing;
+                                // A scheduled board knows the kind: the whole tile is the pick.
+                                const oneClick = open && !(canBan && canProtect);
+                                const oneClickType: "ban" | "protect" = canBan ? "ban" : "protect";
+                                const cls =
+                                    "ms-tile" +
+                                    (gone ? " banned" : isProtected ? " protected" : subcat.banned > 0 ? " part" : "") +
+                                    (oneClick ? " pickable " + oneClickType : "") +
+                                    justHit;
+                                return (
+                                    <li key={subcat.label} className={cls}>
+                                        {oneClick ? (
+                                            <button
+                                                type="button"
+                                                className="ms-tile-btn"
+                                                aria-label={`${oneClickType === "ban" ? "Ban" : "Protect"} ${subcat.label} for ${board.teams[board.turn]}`}
+                                                onClick={() => pick(oneClickType, subcat.label)}
+                                            >
+                                                <span className="ms-label">{subcat.label}</span>
+                                                {mark}
+                                            </button>
+                                        ) : (
+                                            <div className="ms-tile-body">
+                                                <span className="ms-label">{subcat.label}</span>
+                                                {mark}
                                             </div>
-                                            {limited && (
-                                                <div className="ms-teamcard-left">
-                                                    {plural(massingerLeft(board, team, "ban"), "ban")} ·{" "}
-                                                    {plural(massingerLeft(board, team, "protect"), "protect")} left
-                                                </div>
-                                            )}
-                                            {members.length === 0 ? (
-                                                <p className="ms-teamcard-empty">No players connected</p>
-                                            ) : (
-                                                <ul>
-                                                    {members.map((m) => (
-                                                        <li key={m.id}>
-                                                            {m.rosterPlayer || m.name}
-                                                            {m.isCaptain && (
-                                                                <span className="lobby-cap"> ★ captain</span>
-                                                            )}
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            )}
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                            {upNext != undefined && (
-                                <p className="ms-next">{upNext ? `Up next: ${upNext}` : "Last pick"}</p>
-                            )}
-                            <div className="ms-turnrow">
-                                <span className="hint">Picks made by:</span>
-                                <select
-                                    className="ms-control-live"
-                                    aria-label="Who makes the picks"
-                                    value={board.control}
-                                    onChange={(e) => send({ action: "massinger_set_control", control: e.target.value })}
-                                >
-                                    {CONTROL_LABELS.filter((option) => option.value !== "random").map((option) => (
-                                        <option key={option.value} value={option.value}>
-                                            {option.label}
-                                        </option>
-                                    ))}
-                                </select>
-                                {board.control === "captain" &&
-                                    (captainOf(board.teams[board.turn]) ? (
-                                        <span className="ms-captain-name">
-                                            ★{" "}
-                                            {captainOf(board.teams[board.turn])?.rosterPlayer ||
-                                                captainOf(board.teams[board.turn])?.name}
-                                        </span>
-                                    ) : (
-                                        <span className="ms-warn-inline">no captain for {board.teams[board.turn]}</span>
-                                    ))}
-                            </div>
-                            {!board.schedule && (
-                                <div className="ms-turnrow">
-                                    <span className="hint">Team on the clock:</span>
-                                    {[0, 1].map((team) => (
-                                        <button
-                                            key={team}
-                                            className={board.turn === team ? "ms-turn active" : "ms-turn"}
-                                            onClick={() => send({ action: "massinger_set_turn", team })}
-                                        >
-                                            {board.teams[team]}
-                                        </button>
-                                    ))}
+                                        )}
+                                        {editing && touched ? (
+                                            <span className="ms-actions">
+                                                <button
+                                                    onClick={() =>
+                                                        send({ action: "massinger_reset_subcat", label: subcat.label })
+                                                    }
+                                                >
+                                                    Clear
+                                                </button>
+                                            </span>
+                                        ) : (
+                                            open &&
+                                            !oneClick && (
+                                                <span className="ms-actions">
+                                                    {canProtect && (
+                                                        <button onClick={() => pick("protect", subcat.label)}>Protect</button>
+                                                    )}
+                                                    {canBan && <button onClick={() => pick("ban", subcat.label)}>Ban</button>}
+                                                </span>
+                                            )
+                                        )}
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                        {orderSteps && (
+                            <>
+                                <div className="ms-order-rail">
+                                    <h2 className="ms-order-head">Order</h2>
+                                    {renderOrder()}
                                 </div>
+                                <details className="ms-order-fold">
+                                    <summary>
+                                        Order ({Math.min(board.actions.length, orderSteps.length)} of {orderSteps.length})
+                                    </summary>
+                                    {renderOrder()}
+                                </details>
+                            </>
+                        )}
+                    </div>
+
+                    {/* One line: the last pick (flashes as it lands) and what comes next. */}
+                    {(lastAction || (active && upNext != undefined)) && (
+                        <p className="ms-foot">
+                            {lastAction && (
+                                <span
+                                    key={board.actions.length}
+                                    className={"ms-lastpick " + lastAction.type + (flash ? " fresh" : "")}
+                                    aria-live="polite"
+                                >
+                                    <span className="ms-foot-label">Last:</span>{" "}
+                                    <b>{randomBans ? "Random bans" : board.teams[lastAction.team]}</b>{" "}
+                                    {lastAction.type === "ban" ? "banned" : "protected"} <b>{lastAction.label}</b>
+                                    <span className="ms-lastpick-by">{lastBy}</span>
+                                </span>
                             )}
-                            <p className="hint">
-                                {remaining} questions left. {bansLeft} more ban{bansLeft === 1 ? "" : "s"} to reach{" "}
-                                {board.target}.
-                            </p>
-                        </>
-                    ) : (
-                        <p className="ms-doneline">
-                            {randomBans ? "Random bans drawn" : "Pick/ban complete"}. {remaining} questions left.
-                            {remaining > board.target ? " All bans used." : ""}
+                            {active && upNext != undefined && (
+                                <span className="ms-next">
+                                    {lastAction ? " · " : ""}
+                                    {upNext ? `Next: ${upNext}` : "Last pick"}
+                                </span>
+                            )}
                         </p>
                     )}
 
-                    {/* The last pick, in the page (it never covers the list). A new pick remounts it (key), which
-                        replays its entrance; on a reload it just sits there. */}
-                    {lastAction && (
-                        <div
-                            key={board.actions.length}
-                            className={"ms-lastpick " + lastAction.type + (flash ? " fresh" : "")}
-                            aria-live="polite"
-                        >
-                            <span className="ms-lastpick-icon" aria-hidden="true">
-                                {lastAction.type === "ban" ? "✕" : "🛡"}
-                            </span>
-                            <span className="ms-lastpick-verb">
-                                {lastAction.type === "ban" ? "BANNED" : "PROTECTED"}
-                            </span>
-                            <strong className="ms-lastpick-label">{lastAction.label}</strong>
-                            <span className="ms-lastpick-by">
-                                {randomBans ? "random bans" : board.teams[lastAction.team]}
-                                {randomBans
-                                    ? ""
-                                    : lastAction.by === "timeout"
-                                    ? " · time ran out, random pick"
-                                    : lastAction.by === "random"
-                                    ? " · random pick"
-                                    : lastAction.by && lastAction.by !== "moderator"
-                                    ? ` · ${lastAction.by}`
-                                    : " · by you"}
+                    {active && (
+                        <div className="ms-turnrow">
+                            <span className="hint">Picks made by:</span>
+                            <select
+                                className="ms-control-live"
+                                aria-label="Who makes the picks"
+                                value={board.control}
+                                onChange={(e) => send({ action: "massinger_set_control", control: e.target.value })}
+                            >
+                                {CONTROL_LABELS.filter((option) => option.value !== "random").map((option) => (
+                                    <option key={option.value} value={option.value}>
+                                        {option.label}
+                                    </option>
+                                ))}
+                            </select>
+                            {board.control === "captain" &&
+                                (captainOf(board.teams[board.turn]) ? (
+                                    <span className="ms-captain-name">
+                                        ★{" "}
+                                        {captainOf(board.teams[board.turn])?.rosterPlayer ||
+                                            captainOf(board.teams[board.turn])?.name}
+                                    </span>
+                                ) : (
+                                    <span className="ms-warn-inline">no captain for {board.teams[board.turn]}</span>
+                                ))}
+                            <span className="hint ms-bansleft">
+                                {bansLeft} more ban{bansLeft === 1 ? "" : "s"} to reach {board.target}.
                             </span>
                         </div>
                     )}
-
-                    <ul className="ms-list">
-                        {board.subcats.map((subcat) => {
-                            const left = subcat.indexes.length - subcat.banned;
-                            const isProtected = subcat.protectedBy != null;
-                            const gone = left === 0;
-                            const status = gone
-                                ? "✕ banned"
-                                : isProtected
-                                ? `🛡 ${board.teams[subcat.protectedBy!]}`
-                                : subcat.banned > 0
-                                ? `${subcat.banned} of ${subcat.indexes.length} banned`
-                                : subcat.indexes.length > 1
-                                ? `×${subcat.indexes.length}`
-                                : "";
-                            const touched = isProtected || subcat.banned > 0;
-                            const justHit =
-                                flash?.label === subcat.label
-                                    ? flash.type === "ban"
-                                        ? " just-banned"
-                                        : " just-protected"
-                                    : "";
-                            return (
-                                <li
-                                    key={subcat.label}
-                                    className={(gone ? "banned" : isProtected ? "protected" : "") + justHit}
+                    {active && !board.schedule && (
+                        <div className="ms-turnrow">
+                            <span className="hint">Team on the clock:</span>
+                            {[0, 1].map((team) => (
+                                <button
+                                    key={team}
+                                    className={board.turn === team ? "ms-turn active" : "ms-turn"}
+                                    onClick={() => send({ action: "massinger_set_turn", team })}
                                 >
-                                    <span className="ms-label">{subcat.label}</span>
-                                    <span className="ms-mark">{status}</span>
-                                    {editing && touched ? (
-                                        <span className="ms-actions">
-                                            <button
-                                                onClick={() =>
-                                                    send({ action: "massinger_reset_subcat", label: subcat.label })
-                                                }
-                                            >
-                                                Clear
-                                            </button>
-                                        </span>
-                                    ) : (
-                                        active &&
-                                        !gone &&
-                                        !isProtected && (
-                                            <span className="ms-actions">
-                                                {canProtect && (
-                                                    <button
-                                                        onClick={() =>
-                                                            send({
-                                                                action: "massinger_pick",
-                                                                type: "protect",
-                                                                label: subcat.label,
-                                                            })
-                                                        }
-                                                    >
-                                                        Protect
-                                                    </button>
-                                                )}
-                                                {canBan && (
-                                                    <button
-                                                        onClick={() =>
-                                                            send({
-                                                                action: "massinger_pick",
-                                                                type: "ban",
-                                                                label: subcat.label,
-                                                            })
-                                                        }
-                                                    >
-                                                        Ban
-                                                    </button>
-                                                )}
-                                            </span>
-                                        )
-                                    )}
-                                </li>
-                            );
-                        })}
-                    </ul>
+                                    {board.teams[team]}
+                                </button>
+                            ))}
+                        </div>
+                    )}
 
                     <div className="ms-controls">
                         {board.status === "done" ? (
@@ -3311,7 +3410,8 @@ function Reading(props: {
             categories?: string[],
             answers?: string[],
             questions?: string[],
-            lastUpdate?: number
+            lastUpdate?: number,
+            regulationTossups?: number
         ) => {
             lastQbjRef.current = qbj; // what Save & next game files
             try {
@@ -3336,8 +3436,9 @@ function Reading(props: {
                     inProgress: true,
                     // MODAQ's view: the last question it will read (regulation over, no tie).
                     atEnd: inProgress === false,
-                    regulation: gameFormatRef.current?.regulationTossupCount,
-                }
+                    regulation: regulationTossups ?? gameFormatRef.current?.regulationTossupCount,
+                },
+                regulationTossups ?? gameFormatRef.current?.regulationTossupCount
             );
         },
         [code, token, round, syncGame]
@@ -3565,9 +3666,10 @@ function LiteReading(props: {
     // The game as MODAQ last reported it, for the stats handed over at Next game.
     const lastQbjRef = React.useRef<IMatch | undefined>(undefined);
     const onGameUpdate = React.useCallback(
-        (...args: Parameters<typeof syncGame>) => {
+        (...args: Parameters<NonNullable<React.ComponentProps<typeof ModaqControl>["onGameUpdate"]>>) => {
             lastQbjRef.current = args[0];
-            syncGame(...args);
+            const [qbj, inProgress, question, hasBonuses, protests, categories, answers, questions, lastUpdate, regulation] = args;
+            syncGame(qbj, inProgress, question, hasBonuses, protests, categories, answers, questions, lastUpdate, undefined, regulation);
         },
         [syncGame]
     );
@@ -4537,7 +4639,7 @@ function ShootoutReading(props: {
     // How far the game on screen has got.
     const lastGame = React.useRef<
         | {
-              args: Parameters<NonNullable<React.ComponentProps<typeof ModaqControl>["onGameUpdate"]>>;
+              args: Parameters<ReturnType<typeof useGameSync>>;
               inProgress: boolean;
               question?: number;
           }
@@ -4678,7 +4780,8 @@ function ShootoutReading(props: {
             categories?: string[],
             answers?: string[],
             questions?: string[],
-            lastUpdate?: number
+            lastUpdate?: number,
+            regulationTossups?: number
         ) => {
             const id = gamePacket.current;
             const p = packetsRef.current.find((x) => x.id === id);
@@ -4702,8 +4805,9 @@ function ShootoutReading(props: {
                     inProgress: true,
                     // MODAQ's view: the last question it will read (regulation over, no tie).
                     atEnd: inProgress === false,
-                    regulation: formatRef.current?.regulationTossupCount,
-                }
+                    regulation: regulationTossups ?? formatRef.current?.regulationTossupCount,
+                },
+                regulationTossups ?? formatRef.current?.regulationTossupCount
             );
             lastGame.current = {
                 args: [qbj, inProgress, currentQuestion, hasBonuses, protests, categories, answers, questions],

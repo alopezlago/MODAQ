@@ -893,6 +893,505 @@ body {
     color: var(--m-ok, #0b6a0b);
 }
 
+/* --- MASSINGER live board: one pinned bar, the board right under it ---
+   Whose turn, the kind of pick, the clock and both teams share one compact bar
+   that stays at the top while the board scrolls; the board is tiles, each
+   showing its own state; the order sits beside it when there is room. */
+.ms-screen.ms-live {
+    max-width: 1180px;
+    margin-top: 12px;
+    container-type: inline-size;
+    --ms-protect: var(--m-kx-accent, #4338b8);
+    --ms-protect-bg: var(--ms-protect-bg-theme, #efedfc);
+    --ms-ink: var(--m-text, #17130d);
+}
+.ms-live .ms-bar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: var(--m-surface, #fff);
+    border: 2px solid var(--ms-ink);
+    border-radius: 6px;
+    padding: 10px 14px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin-bottom: 12px;
+}
+.ms-live .ms-bar-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+    flex-wrap: wrap;
+}
+.ms-live .ms-eyebrow {
+    margin: 0;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--m-muted, #605e5c);
+}
+.ms-live .ms-bar-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 0.88rem;
+    color: var(--m-muted, #605e5c);
+}
+.ms-live .ms-bar-right b {
+    color: var(--ms-ink);
+}
+.ms-live .ms-turnline {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+.ms-live .ms-turnline.expired {
+    animation: ms-blink 1s steps(2) infinite;
+}
+.ms-live .ms-kind {
+    flex-shrink: 0;
+    font-weight: 800;
+    font-size: 0.92rem;
+    letter-spacing: 0.12em;
+    padding: 5px 11px;
+    border-radius: 4px;
+    color: #fff;
+    background: var(--m-ok-fill, #0b6a0b);
+}
+.ms-live .ms-kind.ban {
+    background: var(--m-bad-fill, #c0271f);
+}
+.ms-live .ms-kind.protect {
+    background: var(--ms-protect);
+}
+:root[data-theme="dark"] .ms-live .ms-kind.protect {
+    color: #141414;
+}
+.ms-live .ms-turnline-team {
+    flex: 1;
+    min-width: 0;
+    font-size: clamp(1.15rem, 2.6vw, 1.6rem);
+    font-weight: 800;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
+.ms-live .ms-timer {
+    flex-shrink: 0;
+    width: clamp(90px, 18vw, 200px);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 5px;
+}
+.ms-live .ms-timer-num {
+    font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+    font-weight: 700;
+    font-size: 1.6rem;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+.ms-live .ms-timer-bar {
+    width: 100%;
+    height: 8px;
+    border: 1.5px solid var(--ms-ink);
+    border-radius: 6px;
+    overflow: hidden;
+}
+.ms-live .ms-timer-bar span {
+    display: block;
+    height: 100%;
+    background: var(--ms-protect);
+    transition: width 0.25s linear;
+}
+.ms-live .ms-timer.warn .ms-timer-num {
+    color: #c75b00;
+}
+.ms-live .ms-timer.warn .ms-timer-bar span {
+    background: #c75b00;
+}
+.ms-live .ms-timer.urgent .ms-timer-num,
+.ms-live .ms-timer.expired .ms-timer-num {
+    color: var(--m-bad, #a4262c);
+}
+.ms-live .ms-timer.urgent .ms-timer-num {
+    animation: ms-pulse 0.5s ease-in-out infinite alternate;
+}
+.ms-live .ms-timer.urgent .ms-timer-bar span {
+    background: var(--m-bad-line, #d13438);
+}
+.ms-live .ms-timer.expired .ms-timer-num {
+    font-size: 1.1rem;
+}
+.ms-live .ms-coinflip {
+    margin: 0;
+    font-size: 0.9rem;
+}
+.ms-live .ms-teamcards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0;
+}
+.ms-live .ms-teamcard {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 10px;
+    border: 1.5px solid var(--m-line, #e1dfdd);
+    border-radius: 4px;
+    opacity: 1;
+    min-width: 0;
+}
+.ms-live .ms-teamcard.on {
+    border: 2.5px solid var(--ms-protect);
+    background: var(--ms-protect-bg);
+    padding: 5px 9px;
+}
+.ms-live .ms-teamcard-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+.ms-live .ms-teamcard-name {
+    font-size: 0.95rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.ms-live .ms-teamcard-who {
+    font-size: 0.8rem;
+    color: var(--m-muted, #605e5c);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.ms-live .ms-teamcard-now {
+    color: var(--ms-protect);
+}
+.ms-live .ms-teamcard-left {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    margin: 0;
+    color: inherit;
+}
+.ms-live .ms-doneline {
+    margin: 0;
+}
+
+/* The board and the order. */
+.ms-live .ms-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+}
+.ms-live .ms-order-rail {
+    display: none;
+}
+@container (min-width: 900px) {
+    .ms-live .ms-body.has-order {
+        grid-template-columns: minmax(0, 1fr) 240px;
+    }
+    .ms-live .ms-order-rail {
+        display: block;
+        border-left: 2px solid var(--ms-ink);
+        padding-left: 14px;
+    }
+    .ms-live .ms-order-fold {
+        display: none;
+    }
+}
+.ms-live .ms-list.ms-tiles {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+@container (max-width: 700px) {
+    .ms-live .ms-list.ms-tiles {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@container (max-width: 300px) {
+    .ms-live .ms-list.ms-tiles {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+.ms-live .ms-tiles li {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    padding: 0;
+    border: 1.5px solid var(--ms-ink);
+    border-radius: 4px;
+    background: var(--m-surface, #fff);
+    min-width: 0;
+}
+.ms-live .ms-tiles li.part {
+    border-color: var(--ms-ink);
+}
+.ms-live .ms-tiles li.banned {
+    border: 1.5px dashed var(--m-bad-line, #d13438);
+    background: var(--m-bad-bg, #fde7e9);
+}
+.ms-live .ms-tiles li.protected {
+    border: 2px solid var(--ms-protect);
+    background: var(--ms-protect-bg);
+}
+.ms-live .ms-tile-btn,
+.ms-live .ms-tile-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 40px;
+    box-sizing: border-box;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: 0.9rem;
+    text-align: left;
+    color: inherit;
+    background: none;
+    border: 0;
+}
+.ms-live .ms-tile-btn {
+    cursor: pointer;
+    border-radius: 3px;
+}
+.ms-live .ms-tiles li.pickable.ban .ms-tile-btn:hover,
+.ms-live .ms-tiles li.pickable.ban .ms-tile-btn:focus-visible {
+    background: var(--m-bad-bg, #fde7e9);
+}
+.ms-live .ms-tiles li.pickable.protect .ms-tile-btn:hover,
+.ms-live .ms-tiles li.pickable.protect .ms-tile-btn:focus-visible {
+    background: var(--ms-protect-bg);
+}
+.ms-live .ms-tile-btn:focus-visible {
+    outline: 2px solid var(--ms-protect);
+    outline-offset: 1px;
+}
+.ms-live .ms-tiles .ms-label {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: break-word;
+    hyphens: auto;
+}
+/* Narrow: the tag goes under the name, so the name keeps the tile's width. */
+@container (max-width: 560px) {
+    .ms-live .ms-tile-btn,
+    .ms-live .ms-tile-body {
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 2px;
+        min-height: 48px;
+        font-size: 0.85rem;
+    }
+    .ms-live .ms-tiles .ms-label {
+        flex: none;
+    }
+    .ms-live .ms-tag {
+        max-width: 100%;
+    }
+}
+.ms-live .ms-tiles li.banned .ms-label {
+    text-decoration: line-through;
+    color: var(--m-bad, #a4262c);
+}
+.ms-live .ms-tiles li.protected .ms-label {
+    font-weight: 600;
+}
+.ms-live .ms-tag {
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 48%;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.ms-live .ms-tag .ms-ico {
+    flex-shrink: 0;
+}
+.ms-live .ms-tag.ban {
+    color: var(--m-bad, #a4262c);
+}
+.ms-live .ms-tag.protect {
+    color: var(--ms-protect);
+}
+.ms-live .ms-tag.part {
+    color: var(--m-bad, #a4262c);
+    background: var(--m-bad-bg, #fde7e9);
+    padding: 2px 6px;
+    border-radius: 3px;
+}
+.ms-live .ms-tile-count {
+    flex-shrink: 0;
+    font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+    font-size: 0.78rem;
+    color: var(--m-muted, #605e5c);
+}
+.ms-live .ms-tiles .ms-actions {
+    align-items: center;
+    padding-right: 6px;
+}
+.ms-live .ms-tiles li.just-banned {
+    animation: ms-row-ban 1.6s ease-out;
+}
+.ms-live .ms-tiles li.just-protected {
+    animation: ms-row-protect 1.6s ease-out;
+}
+
+/* The order: done steps muted with what they picked, the current one marked. */
+.ms-live .ms-order-head {
+    margin: 0 0 6px;
+    font-size: 0.95rem;
+}
+.ms-live .ms-order-fold > summary {
+    cursor: pointer;
+    font-weight: 700;
+    min-height: 36px;
+    display: flex;
+    align-items: center;
+}
+.ms-live .ms-order-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.ms-live .ms-step {
+    display: flex;
+    gap: 8px;
+    font-size: 0.84rem;
+    line-height: 1.3;
+}
+.ms-live .ms-step-n {
+    width: 18px;
+    flex-shrink: 0;
+    font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+    color: var(--m-muted, #605e5c);
+}
+.ms-live .ms-step-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.ms-live .ms-step.done {
+    color: var(--m-muted, #605e5c);
+}
+.ms-live .ms-step.done b {
+    color: var(--ms-ink);
+}
+.ms-live .ms-step-what,
+.ms-live .ms-step-now {
+    display: block;
+}
+.ms-live .ms-step.now {
+    background: var(--ms-protect-bg);
+    border: 1.5px solid var(--ms-protect);
+    border-radius: 4px;
+    padding: 5px 7px;
+    margin: 0 -8px;
+}
+.ms-live .ms-step-now {
+    font-weight: 700;
+    color: var(--ms-protect);
+}
+
+/* One line under the board: the last pick and what's next. */
+.ms-live .ms-foot {
+    margin: 12px 0 8px;
+    padding: 8px 12px;
+    border: 2px solid var(--ms-ink);
+    border-radius: 6px;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+.ms-live .ms-foot .ms-lastpick {
+    display: inline;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    color: inherit;
+    border-radius: 3px;
+}
+.ms-live .ms-foot .ms-lastpick.fresh {
+    animation: ms-foot-in 2.4s ease-out;
+}
+.ms-live .ms-foot .ms-lastpick.ban.fresh {
+    --ms-hit: var(--m-bad-bg, #fde7e9);
+}
+.ms-live .ms-foot .ms-lastpick.protect.fresh {
+    --ms-hit: var(--ms-protect-bg);
+}
+@keyframes ms-foot-in {
+    0%, 30% { background: var(--ms-hit); }
+    100% { background: transparent; }
+}
+.ms-live .ms-foot-label,
+.ms-live .ms-foot .ms-lastpick-by,
+.ms-live .ms-foot .ms-next {
+    color: var(--m-muted, #605e5c);
+    font-size: inherit;
+}
+.ms-live .ms-turnrow {
+    flex-wrap: wrap;
+    font-size: 0.88rem;
+}
+.ms-live .ms-bansleft {
+    margin-left: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+    .ms-live .ms-tiles li.just-banned,
+    .ms-live .ms-tiles li.just-protected,
+    .ms-live .ms-foot .ms-lastpick.fresh,
+    .ms-live .ms-timer-num {
+        animation: none !important;
+    }
+}
+/* Narrow screens: tap targets at least 44px, the bar a little tighter. */
+@container (max-width: 560px) {
+    .ms-live .ms-tile-btn,
+    .ms-live .ms-tile-body {
+        min-height: 48px;
+    }
+    .ms-live .ms-tiles .ms-actions button {
+        min-height: 44px;
+    }
+    .ms-live .ms-bar {
+        padding: 8px 10px 10px;
+    }
+    .ms-live .ms-teamcards {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 4px;
+    }
+    .ms-live .ms-teamcard-left {
+        flex-direction: row;
+        gap: 8px;
+    }
+    .ms-live .ms-bansleft {
+        margin-left: 0;
+    }
+}
+
 /* --- MASSINGER: teams step, connected players, dialog summary --- */
 .ms-teamsbar {
     display: flex;
@@ -2066,6 +2565,7 @@ a.kx-crumb:hover {
     --m-accent-fill: #0a6fc2;
     --m-kx-accent: #a99fff;
     --m-buzz-fill: #5a4fd4;
+    --ms-protect-bg-theme: #25214a;
 }
 :root[data-theme="dark"] body {
     background: var(--m-bg);
