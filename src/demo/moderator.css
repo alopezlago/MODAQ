@@ -1840,6 +1840,17 @@ a.kx-crumb:hover {
 .kx-sep {
     color: var(--kx-soft);
 }
+.kx-crumb-tournament {
+    max-width: 28ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--kx-ink);
+    font-weight: 600;
+}
+.kx-room-name {
+    color: var(--kx-ink);
+}
 .kx-code {
     font-family: "Atkinson Hyperlegible Mono", "Atkinson Mono fallback", ui-monospace, Menlo, monospace;
     font-weight: 600;

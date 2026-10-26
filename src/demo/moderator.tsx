@@ -1033,6 +1033,28 @@ void keepScreenOn();
 function KlaxonHeader(props: { code: string }): JSX.Element {
     const creds = readCredentials(props.code);
     const [copied, setCopied] = React.useState(false);
+    // In a tournament room the crumbs name the tournament (its rooms and
+    // standings) and the room, as the players' room page does.
+    const [where, setWhere] = React.useState<{ roomName?: string; tcode?: string; tname?: string }>({});
+    React.useEffect(() => {
+        let gone = false;
+        void (async () => {
+            try {
+                const room = await KlaxonApi.getRoomInfo(props.code);
+                if (gone) return;
+                setWhere({ roomName: room.name || undefined, tcode: room.tournamentCode || undefined });
+                if (room.tournamentCode) {
+                    const t = await KlaxonApi.getTournament(room.tournamentCode);
+                    if (!gone) setWhere({ roomName: room.name || undefined, tcode: room.tournamentCode, tname: t.name });
+                }
+            } catch {
+                /* the crumbs stay generic */
+            }
+        })();
+        return () => {
+            gone = true;
+        };
+    }, [props.code]);
     const copyLink = async (): Promise<void> => {
         try {
             await navigator.clipboard.writeText(`${location.origin}/${props.code}`);
@@ -1049,11 +1071,23 @@ function KlaxonHeader(props: { code: string }): JSX.Element {
                     Klaxon
                 </a>
                 <span className="kx-sep">›</span>
-                <a className="kx-crumb" href="/" title="Create or join another room">
-                    New room
-                </a>
+                {where.tcode ? (
+                    <a
+                        className="kx-crumb kx-crumb-tournament"
+                        href={`/tp/${where.tcode}?room=${props.code}`}
+                        title="The tournament's rooms and standings"
+                    >
+                        {where.tname || where.tcode}
+                    </a>
+                ) : (
+                    <a className="kx-crumb" href="/" title="Create or join another room">
+                        New room
+                    </a>
+                )}
                 <span className="kx-sep">›</span>
                 <span className="kx-code">{props.code}</span>
+                {where.roomName && where.roomName !== props.code && <span className="kx-crumb kx-room-name">{where.roomName}</span>}
+                <span className="kx-sep">›</span>
                 <span className="kx-crumb" aria-current="page">
                     MODAQ reader
                 </span>

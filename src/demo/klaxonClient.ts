@@ -980,6 +980,10 @@ export const KlaxonApi = {
     ): Promise<{ errata: IServerErratum[] }> {
         return rest("PUT", `/api/rooms/${code}/errata`, { token, sessionToken: sessionToken(), round, entries });
     },
+    // The room as its join page sees it: its name, and its tournament if any.
+    getRoomInfo(code: string): Promise<{ code: string; name?: string; tournamentCode?: string | null }> {
+        return rest("GET", `/api/rooms/${code}`);
+    },
     getTournament(tcode: string): Promise<ITournamentInfo> {
         return rest("GET", `/api/tournaments/${tcode}`);
     },
