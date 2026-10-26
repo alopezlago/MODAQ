@@ -240,12 +240,13 @@ const ScoreLine = observer(function ScoreLine(props: {
     );
 });
 
-// Two teams: the running score, "(40 - 25)". Every competitor for themselves (a shootout, IPNCT): twenty numbers,
+// Two teams: the running score, "(40 · 25)". A dot, not a hyphen, between them, and a real minus sign, so a
+// negative score never reads as part of the separator ("(-10 - 35)" was hard to read). Every competitor for themselves (a shootout, IPNCT): twenty numbers,
 // nearly all of them 0, is unreadable — so just the people this question moved, with where it left them, in team
 // order: "Ann 15 · Bo −5". The tooltip still lists everyone.
 function scoreLineText(appState: AppState, teamNames: string[], current: number[], previous: number[] | undefined): string {
     if (!appState.game.isIndividualGame) {
-        return `(${current.join(" - ")})`;
+        return `(${current.map((n) => (n < 0 ? `−${-n}` : String(n))).join(" · ")})`;
     }
 
     const moved: string[] = [];

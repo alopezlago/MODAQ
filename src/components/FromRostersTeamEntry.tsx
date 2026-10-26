@@ -43,7 +43,11 @@ export const FromRostersTeamEntry = observer(function FromRostersTeamEntry(props
     const selectedTeamName: string | undefined = props.players.length > 0 ? props.players[0].teamName : undefined;
     const set: Set<string> = new Set(props.playerPool.map((player) => player.teamName));
     const teamOptions: IDropdownOption[] = [];
-    for (const teamName of set.values()) {
+    // Alphabetical, so a team is found by name in a long list.
+    const sortedNames = [...set.values()].sort((a, b) =>
+        a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }),
+    );
+    for (const teamName of sortedNames) {
         teamOptions.push({
             key: teamName,
             text: teamName,

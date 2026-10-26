@@ -2088,7 +2088,8 @@ function TeamLobby(props: {
             const trimmed = (name ?? "").trim();
             if (trimmed && !names.includes(trimmed)) names.push(trimmed);
         }
-        return names;
+        // Alphabetical, so a moderator finds a team in a long list by name.
+        return names.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }));
     }, [rosterPlayers]);
     // Only a two-team roster can be filled in for the moderator.
     const [teamA, setTeamA] = React.useState(
@@ -2988,6 +2989,9 @@ function PickBan(props: {
                                 const left = subcat.indexes.length - subcat.banned;
                                 const isProtected = subcat.protectedBy != null;
                                 const gone = left === 0;
+                                // A protect covers one question: with two, the other can still be banned.
+                                const banOk = left - (isProtected ? 1 : 0) > 0;
+                                const protectOk = !gone && !isProtected;
                                 const touched = isProtected || subcat.banned > 0;
                                 const justHit =
                                     flash?.label === subcat.label
@@ -3004,6 +3008,13 @@ function PickBan(props: {
                                     <span className="ms-tag protect">
                                         {shieldIcon}
                                         {board.teams[subcat.protectedBy!]}
+                                        {subcat.indexes.length > 1
+                                            ? banOk
+                                                ? ` · 1 of ${subcat.indexes.length}`
+                                                : subcat.banned > 0
+                                                  ? " · 1 banned"
+                                                  : ""
+                                            : ""}
                                     </span>
                                 ) : subcat.banned > 0 ? (
                                     <span className="ms-tag part">
@@ -3012,13 +3023,20 @@ function PickBan(props: {
                                 ) : subcat.indexes.length > 1 ? (
                                     <span className="ms-tile-count">×{subcat.indexes.length}</span>
                                 ) : null;
-                                const open = active && !gone && !isProtected && !editing;
+                                const open = active && (banOk || protectOk) && !editing;
                                 // A scheduled board knows the kind: the whole tile is the pick.
-                                const oneClick = open && !(canBan && canProtect);
                                 const oneClickType: "ban" | "protect" = canBan ? "ban" : "protect";
+                                const oneClick =
+                                    open && !(canBan && canProtect) && (oneClickType === "ban" ? banOk : protectOk);
                                 const cls =
                                     "ms-tile" +
-                                    (gone ? " banned" : isProtected ? " protected" : subcat.banned > 0 ? " part" : "") +
+                                    (gone
+                                        ? " banned"
+                                        : isProtected && !banOk
+                                          ? " protected"
+                                          : isProtected || subcat.banned > 0
+                                            ? " part"
+                                            : "") +
                                     (oneClick ? " pickable " + oneClickType : "") +
                                     justHit;
                                 return (
@@ -3053,10 +3071,12 @@ function PickBan(props: {
                                             open &&
                                             !oneClick && (
                                                 <span className="ms-actions">
-                                                    {canProtect && (
+                                                    {canProtect && protectOk && (
                                                         <button onClick={() => pick("protect", subcat.label)}>Protect</button>
                                                     )}
-                                                    {canBan && <button onClick={() => pick("ban", subcat.label)}>Ban</button>}
+                                                    {canBan && banOk && (
+                                                        <button onClick={() => pick("ban", subcat.label)}>Ban</button>
+                                                    )}
                                                 </span>
                                             )
                                         )}

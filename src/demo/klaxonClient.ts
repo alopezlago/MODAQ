@@ -259,11 +259,13 @@ const bz = (key: string): string | null => localStorage.getItem("bz_" + key);
 export function readCredentials(code: string): { token: string | null; role: string; playerId: string; name: string } {
     const staffRole = bz("staffRole:" + code) || bz("role:" + code) || "reader";
     const role = staffRole === "co-reader" ? "co-reader" : "reader";
-    let stored = bz("playerId");
+    // Its own id, not the player one: a moderator tab must never take over
+    // the same browser's player in this room (Klaxon's util.js staffPlayerId).
+    let stored = bz("staffPlayerId");
     if (stored == null) {
         const c = crypto as { randomUUID?: () => string };
         stored = c.randomUUID ? c.randomUUID() : String(Date.now());
-        localStorage.setItem("bz_playerId", stored);
+        localStorage.setItem("bz_staffPlayerId", stored);
     }
     return {
         token: bz("staffToken:" + code),
