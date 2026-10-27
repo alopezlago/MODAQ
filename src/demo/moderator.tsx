@@ -1028,6 +1028,27 @@ document.addEventListener("visibilitychange", () => void keepScreenOn());
 document.addEventListener("pointerdown", () => void keepScreenOn(), { passive: true });
 void keepScreenOn();
 
+// The round the schedule has this room playing next: the one after the round
+// it last finished, else the one it is on; with nothing played yet, the first
+// scheduled (or, for Swiss, where rounds appear as they are paired, the newest).
+async function scheduledRound(info: ITournamentInfo, code: string): Promise<string | undefined> {
+    const rows = info.schedule.filter((r) => r.room === code);
+    if (!rows.length) {
+        return undefined;
+    }
+    let st: { state?: string; round?: string } | undefined;
+    try {
+        st = (await KlaxonApi.getRoomStatus(info.code)).rooms[code];
+    } catch {
+        st = undefined;
+    }
+    const at = st?.round != null ? rows.findIndex((r) => r.round === String(st?.round)) : -1;
+    if (at >= 0) {
+        return (st?.state === "finished" && rows[at + 1] ? rows[at + 1] : rows[at]).round;
+    }
+    return (info.format?.swiss ? rows[rows.length - 1] : rows[0]).round;
+}
+
 // The Klaxon bar every page carries, so the moderator knows where they are and
 // can get back to the room or start another game.
 function KlaxonHeader(props: { code: string }): JSX.Element {
@@ -1183,6 +1204,28 @@ function ModeratorBody(): JSX.Element {
     const [tournament, setTournament] = React.useState<ITournamentInfo | undefined>(undefined);
     const [tournamentFormat, setTournamentFormat] = React.useState<ITournamentFormat | undefined>(undefined);
     const [round, setRound] = React.useState<string>("1");
+    // A Swiss round published while this screen is up: the schedule (and the
+    // round this room plays next) comes again.
+    React.useEffect(() => {
+        const client = clientRef.current;
+        const tcode = client?.lastState?.tournamentCode;
+        if (phase !== "setup" || !client || !tcode) {
+            return;
+        }
+        return client.onTournamentChanged(() => {
+            KlaxonApi.getTournament(tcode)
+                .then(async (info) => {
+                    setTournament(info);
+                    const next = await scheduledRound(info, client.code);
+                    if (next) {
+                        setRound(next);
+                    }
+                })
+                .catch(() => {
+                    /* keep what we have */
+                });
+        });
+    }, [phase]);
     // Whether the moderator chose the packet on this visit to the setup screen.
     // Nothing is picked for them: the round label is pre-filled (the schedule,
     // the round just played), but reading the wrong packet is worse than one
@@ -1345,9 +1388,9 @@ function ModeratorBody(): JSX.Element {
                 setTournament(info);
                 setTournamentFormat(info.format);
                 format = info.format;
-                const row = info.schedule.find((r) => r.room === code);
-                if (row) {
-                    setRound(row.round);
+                const next = await scheduledRound(info, code);
+                if (next) {
+                    setRound(next);
                 }
             } catch {
                 /* ignore */
@@ -2223,14 +2266,18 @@ function TeamLobby(props: {
 
     const missingCaptains = captainsWanted ? teamNames.filter((name) => !onTeam(name).some((m) => m.isCaptain)) : [];
     const emptyTeams = namesReady ? teamNames.filter((name) => onTeam(name).length === 0) : [];
-    // A team with a lineup needs someone playing; a team nobody is listed for
-    // gets named in MODAQ's dialog when the game opens.
+    // Every team needs someone playing before the game starts: a team nobody
+    // is listed for gets a name typed in its "Add a player" box. (MODAQ's own
+    // New Game dialog never opens in a room Klaxon runs: it can change things
+    // the rest of the tournament relies on.)
     const nobodyPlaying = lineups.filter((l) => l.rows.length > 0 && !l.rows.some((r) => r.playing)).map((l) => l.name);
+    const nobodyListed = lineups.filter((l) => l.rows.length === 0).map((l) => l.name);
     // The pick/ban is made by the players, so everyone here has to be on a
     // team first; a regular game can start with someone still unplaced.
     const canStart =
         namesReady &&
         nobodyPlaying.length === 0 &&
+        nobodyListed.length === 0 &&
         (!pickBan || (unassigned.length === 0 && (connected.length === 0 || emptyTeams.length === 0)));
 
     const link = `${location.origin}/${code}`;
@@ -2374,6 +2421,11 @@ function TeamLobby(props: {
 
                     {nobodyPlaying.length > 0 && (
                         <div className="ms-warn">Tick at least one player for {nobodyPlaying.join(" and ")}.</div>
+                    )}
+                    {nobodyListed.length > 0 && (
+                        <div className="ms-warn">
+                            Add a player for {nobodyListed.join(" and ")}: type a name in its &ldquo;Add a player&rdquo; box.
+                        </div>
                     )}
                     {namesReady && unassigned.length > 0 && (
                         <div className="ms-warn">
@@ -3468,6 +3520,7 @@ function Reading(props: {
             regulationTossups?: number
         ) => {
             lastQbjRef.current = qbj; // what Save & next game files
+            gameSeenRef.current = true; // there is a game here (see onNoGameLoaded)
             try {
                 localStorage.setItem("bz_modaqLive:" + code, round);
             } catch {
@@ -3541,6 +3594,7 @@ function Reading(props: {
     // Game dialog). Only when a team has nobody listed does the dialog open,
     // prefilled, to name them. Never on a resumed game (config.teams is only
     // set by the lobby), since a new object here starts a new game.
+    const inTournament = !!roomState?.tournamentCode;
     const hostStart = React.useMemo((): IHostNewGame | undefined => {
         const teams = config.teams ?? [];
         if (teams.length < 2) return undefined;
@@ -3549,9 +3603,18 @@ function Reading(props: {
             packetName: round,
             teams,
             gameFormat: config.gameFormat,
-            confirm: teams.some((t) => t.players.filter((p) => p.trim() !== "").length === 0),
+            // The lobby makes sure every team has a player; in a tournament
+            // room MODAQ's dialog never opens, even if one somehow doesn't.
+            confirm: !inTournament && teams.some((t) => t.players.filter((p) => p.trim() !== "").length === 0),
         };
-    }, [config, round]);
+    }, [config, round, inTournament]);
+    // A tournament room reopened with no game to restore (another device, a
+    // cleared browser) goes back to Klaxon's setup rather than MODAQ's New
+    // Game dialog, once the shared game has had a moment to arrive.
+    const gameSeenRef = React.useRef(false);
+    const onNoGameLoaded = React.useCallback(() => {
+        if (!gameSeenRef.current) onLeft();
+    }, [onLeft]);
     const editPickBan = React.useCallback(() => {
         if (window.confirm("Go back to the pick/ban? The game restarts from question 1.")) {
             config.onEditPickBan?.();
@@ -3586,8 +3649,9 @@ function Reading(props: {
                     buildVersion={__BUILD_VERSION__}
                     yappServiceUrl={YAPP_SERVICE_URL}
                     hostNewGame={hostStart}
+                    onNoGameLoaded={inTournament ? onNoGameLoaded : undefined}
                     newGameOnLoad={
-                        hostStart
+                        hostStart || inTournament
                             ? undefined
                             : {
                                   packet: config.packet,

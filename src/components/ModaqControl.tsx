@@ -984,6 +984,12 @@ export interface IModaqControlProps {
      * dialog is opened prefilled with this packet and — when `rosters` is given — its player pool, so the host can use
      * MODAQ's native team/player entry (with reordering) instead of a custom form.
      */
+    /**
+     * Called once persistence has had its chance when no game is loaded and `newGameOnLoad` isn't given, so a host
+     * that never lets MODAQ start a game itself can send the moderator back to its own setup.
+     */
+    onNoGameLoaded?: () => void;
+
     newGameOnLoad?: {
         packet: IPacket;
         packetName?: string;
@@ -1129,7 +1135,20 @@ export interface IModaqControlProps {
 // MODAQ's native UI (including reordering). No-op if a game is already loaded.
 function maybeOpenHostNewGame(appState: AppState, props: IModaqControlProps): void {
     const spec = props.newGameOnLoad;
-    if (spec == undefined || appState.game.isLoaded) {
+    if (appState.game.isLoaded) {
+        return;
+    }
+    if (spec == undefined) {
+        // Nothing restored and nothing to start: the host decides what happens,
+        // after a moment for a game the host is still delivering (a shared copy).
+        if (props.onNoGameLoaded) {
+            const notify = props.onNoGameLoaded;
+            window.setTimeout(() => {
+                if (!appState.game.isLoaded) {
+                    notify();
+                }
+            }, 2500);
+        }
         return;
     }
     openHostNewGameDialog(appState, spec, props.gameFormat);

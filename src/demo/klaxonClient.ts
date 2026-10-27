@@ -391,6 +391,7 @@ export class KlaxonClient {
     private readonly messageListeners: MessageListener[] = [];
     private readonly stuckListeners: StuckListener[] = [];
     private readonly packetsChangedListeners: Array<() => void> = [];
+    private readonly tournamentChangedListeners: Array<() => void> = [];
     private readonly chatListeners: ChatListener[] = [];
     private readonly chatTypingListeners: ChatTypingListener[] = [];
     private readonly sharedGameListeners: SharedGameListener[] = [];
@@ -453,6 +454,10 @@ export class KlaxonClient {
             });
             socket.on("packets_changed", () => {
                 for (const l of this.packetsChangedListeners) l();
+            });
+            // The director published (or withdrew) a round: the schedule changed.
+            socket.on("tournament_changed", () => {
+                for (const l of this.tournamentChangedListeners) l();
             });
 
             socket.on("director_message", (...args: unknown[]) => {
@@ -589,6 +594,15 @@ export class KlaxonClient {
         return () => {
             const i = this.messageListeners.indexOf(listener);
             if (i >= 0) this.messageListeners.splice(i, 1);
+        };
+    }
+
+    // The tournament's schedule changed (a Swiss round published). A listener re-reads.
+    public onTournamentChanged(listener: () => void): () => void {
+        this.tournamentChangedListeners.push(listener);
+        return () => {
+            const i = this.tournamentChangedListeners.indexOf(listener);
+            if (i >= 0) this.tournamentChangedListeners.splice(i, 1);
         };
     }
 
@@ -984,6 +998,10 @@ export const KlaxonApi = {
     getRoomInfo(code: string): Promise<{ code: string; name?: string; tournamentCode?: string | null }> {
         return rest("GET", `/api/rooms/${code}`);
     },
+    // Each room's state in the tournament (what round, finished or not).
+    getRoomStatus(tcode: string): Promise<{ rooms: Record<string, { state?: string; round?: string }> }> {
+        return rest("GET", `/api/tournaments/${tcode}/room-status`);
+    },
     getTournament(tcode: string): Promise<ITournamentInfo> {
         return rest("GET", `/api/tournaments/${tcode}`);
     },
@@ -1009,6 +1027,8 @@ export interface IServerErratum {
 }
 
 export interface ITournamentFormat {
+    /** Swiss pairing: rounds are scheduled one at a time as the director publishes them. */
+    swiss?: boolean;
     // "shootout": a Discord shootout tournament, whose rooms read the
     // director's packets with the director's settings.
     kind?: "teams" | "shootout";
