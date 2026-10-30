@@ -2582,6 +2582,19 @@ a.kx-crumb:hover {
     background: var(--m-bg);
     color: var(--m-text);
 }
+:root[data-theme="dark"] .mc-dialog {
+    --kx-ink: #efe7d8;
+    --kx-muted: #aba08d;
+    --kx-soft: #474036;
+    --kx-surface: #25211b;
+    --kx-accent: #a99fff;
+    --mc-good: #6cc893;
+    --mc-warn: #f0c36d;
+    --mc-bad: #ff8a80;
+    --mc-wave: #a99fff;
+    --mc-floor: #7a7060;
+    --mc-quote: #1d1a15;
+}
 :root[data-theme="dark"] .kx-bar {
     --kx-ink: #efe7d8;
     --kx-muted: #aba08d;
@@ -3724,4 +3737,267 @@ a.kx-crumb:hover {
     white-space: nowrap;
     color: var(--m-muted, #605e5c);
     font-variant-numeric: tabular-nums;
+}
+
+/* "How do I sound?" (MicCheck.tsx): a modal over the reader, in the Klaxon bar's faces and colours. */
+.mc-dialog {
+    --kx-ink: #17130d;
+    --kx-muted: #6d6456;
+    --kx-soft: #ddd5c5;
+    --kx-accent: #4338b8;
+    --kx-surface: #fffdf7;
+    --mc-good: #1f7a45;
+    --mc-warn: #a26a00;
+    --mc-bad: #c42b2f;
+    --mc-wave: #4338b8;
+    --mc-floor: #a89f8f;
+    --mc-quote: #f6f1e6;
+    width: min(560px, calc(100vw - 32px));
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: 18px 20px 14px;
+    border: 2px solid var(--kx-ink);
+    border-radius: 8px;
+    background: var(--kx-surface);
+    color: var(--kx-ink);
+    font-family: "Atkinson Hyperlegible Next", "Atkinson fallback", "Segoe UI", system-ui, sans-serif;
+    font-size: 0.95rem;
+    line-height: 1.45;
+}
+.mc-dialog::backdrop {
+    background: rgba(10, 8, 5, 0.45);
+}
+.mc-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+.mc-head h2 {
+    margin: 0;
+    font-family: "Bricolage Grotesque", "Bricolage fallback", "Segoe UI", system-ui, sans-serif;
+    font-weight: 800;
+    font-size: 1.35rem;
+    letter-spacing: -0.01em;
+}
+.mc-close {
+    border: none;
+    background: none;
+    color: var(--kx-muted);
+    font-size: 1.6rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 4px;
+}
+.mc-close:hover {
+    color: var(--kx-ink);
+}
+.mc-lead {
+    margin: 10px 0 8px;
+}
+.mc-passage {
+    margin: 0 0 14px;
+    padding: 10px 14px;
+    border-left: 4px solid var(--kx-accent);
+    background: var(--mc-quote);
+    font-size: 1.05rem;
+    line-height: 1.55;
+}
+.mc-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px 16px;
+    margin-bottom: 12px;
+}
+.mc-field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex: 1 1 220px;
+    min-width: 0;
+    font-size: 0.8rem;
+    color: var(--kx-muted);
+}
+.mc-field select {
+    font: inherit;
+    font-size: 0.9rem;
+    color: var(--kx-ink);
+    background: var(--kx-surface);
+    border: 1.5px solid var(--kx-ink);
+    border-radius: 4px;
+    padding: 4px 6px;
+    max-width: 100%;
+}
+.mc-check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.9rem;
+    padding-bottom: 5px;
+    cursor: pointer;
+}
+.mc-record {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.mc-primary {
+    font: inherit;
+    font-weight: 700;
+    padding: 0.5em 1.1em;
+    border: 2px solid var(--kx-ink);
+    border-radius: 6px;
+    background: var(--kx-accent);
+    color: #fff;
+    cursor: pointer;
+}
+:root[data-theme="dark"] .mc-primary {
+    color: #17130d;
+}
+.mc-primary:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+.mc-stop {
+    background: var(--mc-bad);
+}
+.mc-clock {
+    font-family: "Atkinson Hyperlegible Mono", "Atkinson Mono fallback", ui-monospace, Menlo, monospace;
+    font-weight: 400;
+    margin-left: 6px;
+}
+.mc-meter {
+    flex: 1 1 160px;
+    height: 10px;
+    border: 1.5px solid var(--kx-ink);
+    border-radius: 5px;
+    overflow: hidden;
+}
+.mc-meter-fill {
+    height: 100%;
+    width: 0;
+    background: var(--mc-good);
+    transition: width 60ms linear;
+}
+.mc-meter-fill[data-hot="1"] {
+    background: var(--mc-bad);
+}
+.mc-error {
+    margin: 12px 0 0;
+    color: var(--mc-bad);
+}
+.mc-playback {
+    margin-top: 14px;
+}
+.mc-wave {
+    position: relative;
+    height: 56px;
+    margin-bottom: 6px;
+}
+.mc-wave canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+.mc-cursor {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 2px;
+    background: var(--kx-ink);
+    opacity: 0;
+    pointer-events: none;
+}
+.mc-playback audio {
+    width: 100%;
+    height: 36px;
+}
+.mc-setup {
+    margin: 4px 0 0;
+    font-size: 0.78rem;
+    color: var(--kx-muted);
+    overflow-wrap: anywhere;
+}
+.mc-results {
+    margin-top: 12px;
+}
+.mc-summary {
+    margin: 0 0 6px;
+    font-weight: 700;
+    font-size: 1.05rem;
+}
+.mc-summary.mc-good {
+    color: var(--mc-good);
+}
+.mc-summary.mc-warn {
+    color: var(--mc-warn);
+}
+.mc-summary.mc-bad {
+    color: var(--mc-bad);
+}
+.mc-results ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.mc-row {
+    display: grid;
+    grid-template-columns: 14px minmax(7.5em, auto) 1fr;
+    column-gap: 8px;
+    align-items: baseline;
+    padding: 6px 0;
+    border-top: 1px solid var(--kx-soft);
+}
+.mc-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--kx-soft);
+    align-self: center;
+}
+.mc-row.mc-good .mc-dot {
+    background: var(--mc-good);
+}
+.mc-row.mc-warn .mc-dot {
+    background: var(--mc-warn);
+}
+.mc-row.mc-bad .mc-dot {
+    background: var(--mc-bad);
+}
+.mc-label {
+    font-weight: 600;
+}
+.mc-value {
+    color: var(--kx-muted);
+}
+.mc-row.mc-warn .mc-value,
+.mc-row.mc-bad .mc-value {
+    color: var(--kx-ink);
+}
+.mc-tip {
+    grid-column: 2 / 4;
+    font-size: 0.86rem;
+    color: var(--kx-muted);
+    margin-top: 2px;
+}
+.mc-foot {
+    margin: 14px 0 0;
+    font-size: 0.75rem;
+    color: var(--kx-muted);
+}
+@media (max-width: 480px) {
+    .mc-dialog {
+        padding: 14px 14px 10px;
+    }
+    .mc-row {
+        grid-template-columns: 14px 1fr;
+    }
+    .mc-value,
+    .mc-tip {
+        grid-column: 2;
+    }
 }

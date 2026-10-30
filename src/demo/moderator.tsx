@@ -22,6 +22,7 @@ import { BuzzPanel, SubmittedAnswers } from "./BuzzPanel";
 import { useProtestRequest } from "./protestRecord";
 import { checkMassingerPacket, IMassingerCheck, MASSINGER_TARGET, subcatOf } from "./massingerCheck";
 import { pruneOldRoundTimings, useScorecard } from "./Scorecard";
+import { MicCheck } from "./MicCheck";
 import {
     IDirectorMessage,
     IMassingerState,
@@ -1054,6 +1055,7 @@ async function scheduledRound(info: ITournamentInfo, code: string): Promise<stri
 function KlaxonHeader(props: { code: string }): JSX.Element {
     const creds = readCredentials(props.code);
     const [copied, setCopied] = React.useState(false);
+    const [micCheck, setMicCheck] = React.useState(false);
     // In a tournament room the crumbs name the tournament (its rooms and
     // standings) and the room, as the players' room page does.
     const [where, setWhere] = React.useState<{ roomName?: string; tcode?: string; tname?: string }>({});
@@ -1129,6 +1131,10 @@ function KlaxonHeader(props: { code: string }): JSX.Element {
                 >
                     Room options ↗
                 </a>
+                <button className="kx-action" onClick={() => setMicCheck(true)} title="Record yourself and hear it back">
+                    How do I sound?
+                </button>
+                {micCheck && <MicCheck onClose={() => setMicCheck(false)} />}
                 {/* The form offers to attach the read-along diagnostics, so a
                     report about the microphone carries what it heard. */}
                 <a

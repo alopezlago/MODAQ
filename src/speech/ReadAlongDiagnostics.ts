@@ -35,6 +35,11 @@ export function watchReadAlongState(uiState: UIState): void {
         .catch(() => (microphonePermission = "unknown (browser won't say)"));
 }
 
+/** Whether read-along is on and its recognizer has started, so another recognizer would compete with it */
+export function isReadAlongListening(): boolean {
+    return watchedUIState?.trackReaderWithMicrophone === true && watchedUIState.readerFollowerEngine != undefined;
+}
+
 function refreshAudioInputs(): void {
     navigator.mediaDevices
         ?.enumerateDevices?.()
