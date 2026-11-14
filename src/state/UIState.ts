@@ -24,6 +24,7 @@ import { ModalVisibilityStatus } from "./ModalVisibilityStatus";
 import { IPacketParseStatus } from "./IPacketParseStatus";
 import { IPacket } from "./IPacket";
 import { IHostSettings } from "./IHostSettings";
+import { IModeratorShortcuts, resolveShortcuts } from "./ModeratorShortcuts";
 
 // TODO: Look into breaking this up into individual UI component states. Lots of pendingX fields, which could be in
 // their own (see CustomizeGameFormatDialogState)
@@ -164,6 +165,31 @@ export class UIState {
     // other word, instead of being colored maroon. The guides themselves still read as usual.
     public hidePronunciationAnchors: boolean;
 
+    // Experimental: start every clue of a tossup on its own line, with a hanging indent
+    public clueLines: boolean;
+
+    // In clue lines, also start a clue inside a sentence where the clue-split model finds one
+    public clueLinesSplitSentences: boolean;
+
+    // Draw pronunciation guides small above the word(s) they cover instead of in parentheses after them
+    public pronunciationGuidesAbove: boolean;
+
+    // The size of those guides, relative to the question text
+    public pronunciationGuideAboveSize: number;
+
+    // Those guides shown in IPA, converted from the packet's respelling
+    public pronunciationGuidesIpa: boolean;
+
+    // When true, marking a tossup correct scrolls the bonus to the top of the view
+    public scrollToBonusOnCorrect: boolean;
+
+    // The moderator's own keys for buzzing, the player pad, errata and moving between questions
+    public moderatorShortcuts: IModeratorShortcuts;
+
+    // Answer lines broken into one acceptable answer per line under labels (accept, prompt on, ...): off, behind a
+    // toggle that starts closed, or always open
+    public answerBreakdown: AnswerBreakdownMode;
+
     // When true, the reader sees one question at a time -- the tossup, then its bonus only if the tossup was
     // converted -- instead of the tossup and bonus together. Previous/Next walk that reading order.
     public oneQuestionAtATime: boolean;
@@ -289,6 +315,14 @@ export class UIState {
         this.showReaderFollowerDebug = false;
         this.roundScorecard = false;
         this.hidePronunciationAnchors = false;
+        this.clueLines = false;
+        this.clueLinesSplitSentences = true;
+        this.pronunciationGuidesAbove = false;
+        this.pronunciationGuideAboveSize = 0.75;
+        this.pronunciationGuidesIpa = false;
+        this.scrollToBonusOnCorrect = false;
+        this.moderatorShortcuts = resolveShortcuts(undefined);
+        this.answerBreakdown = "off";
         this.oneQuestionAtATime = false;
         this.showingBonus = false;
         this.readerFollowerEngine = undefined;
@@ -930,6 +964,39 @@ export class UIState {
         this.hidePronunciationAnchors = !this.hidePronunciationAnchors;
     }
 
+    public toggleClueLines(): void {
+        this.clueLines = !this.clueLines;
+    }
+
+    public toggleClueLinesSplitSentences(): void {
+        this.clueLinesSplitSentences = !this.clueLinesSplitSentences;
+    }
+
+    public togglePronunciationGuidesAbove(): void {
+        this.pronunciationGuidesAbove = !this.pronunciationGuidesAbove;
+    }
+
+    public setPronunciationGuideAboveSize(size: number): void {
+        // A bad stored value shouldn't make the guides vanish or swamp the line
+        this.pronunciationGuideAboveSize = Number.isFinite(size) ? Math.max(0.5, Math.min(1.5, size)) : 0.75;
+    }
+
+    public togglePronunciationGuidesIpa(): void {
+        this.pronunciationGuidesIpa = !this.pronunciationGuidesIpa;
+    }
+
+    public setAnswerBreakdown(mode: AnswerBreakdownMode): void {
+        this.answerBreakdown = mode === "collapsed" || mode === "expanded" ? mode : "off";
+    }
+
+    public setModeratorShortcuts(shortcuts: IModeratorShortcuts): void {
+        this.moderatorShortcuts = resolveShortcuts(shortcuts);
+    }
+
+    public toggleScrollToBonusOnCorrect(): void {
+        this.scrollToBonusOnCorrect = !this.scrollToBonusOnCorrect;
+    }
+
     public toggleOneQuestionAtATime(): void {
         this.oneQuestionAtATime = !this.oneQuestionAtATime;
 
@@ -1299,3 +1366,5 @@ export interface IBuzzFeedback {
      */
     cycleIndex?: number;
 }
+
+export type AnswerBreakdownMode = "off" | "collapsed" | "expanded";

@@ -212,6 +212,10 @@ export class DialogState {
         this.visibleDialog = ModalVisibilityStatus.Font;
     }
 
+    public showKeyboardShortcutsDialog(): void {
+        this.visibleDialog = ModalVisibilityStatus.KeyboardShortcuts;
+    }
+
     public showHelpDialog(): void {
         this.visibleDialog = ModalVisibilityStatus.Help;
     }

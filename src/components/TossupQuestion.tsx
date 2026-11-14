@@ -1,6 +1,6 @@
 import * as React from "react";
 import { observer } from "mobx-react-lite";
-import { FocusZone, FocusZoneDirection, mergeStyleSets } from "@fluentui/react";
+import { FocusZone, FocusZoneDirection, memoizeFunction, mergeStyleSets } from "@fluentui/react";
 
 import * as TossupQuestionController from "./TossupQuestionController";
 import { IBuzzFeedback, UIState } from "../state/UIState";
@@ -24,6 +24,17 @@ import { ReaderFollowerSession } from "./ReaderFollowerSession";
 import { ErrataButton } from "./ErrataButton";
 import { useTiebreakers } from "../contexts/TiebreakerContext";
 import { BelowTossupContext } from "../contexts/BelowTossupContext";
+import { FormattedText } from "./FormattedText";
+import {
+    buildReadingLayout,
+    clueLinesOf,
+    guideSyllables,
+    IGuidedUnit,
+    IPhrase,
+    IReadingLayout,
+    ReadingUnit,
+} from "./ClueLines";
+import { respellingToIpa } from "./RespellingToIpa";
 
 export const TossupQuestion = observer(function TossupQuestion(props: IQuestionProps): JSX.Element {
     const classes: ITossupQuestionClassNames = getClassNames();
@@ -91,22 +102,131 @@ export const TossupQuestion = observer(function TossupQuestion(props: IQuestionP
 
     const words: ITossupWord[] = props.tossup.getWords(props.appState.activeGame.gameFormat);
 
-    let questionWords: JSX.Element[] = [<span key="tuNumber">{props.tossupNumber}. </span>];
-
-    questionWords = questionWords.concat(
-        words.map((word) => (
-            <QuestionWordWrapper
-                key={word.canBuzzOn ? `qw_${word.wordIndex}` : `nqw_${word.nonWordIndex}`}
-                correctBuzzIndex={correctBuzzIndex}
-                index={word.canBuzzOn ? word.wordIndex : undefined}
-                isLastWord={word.canBuzzOn && word.isLastWord}
-                selectedWordRef={selectedWordRef}
-                word={word.word}
-                wrongBuzzIndexes={wrongBuzzIndexes}
-                {...props}
-            />
-        ))
+    const wordKey = (word: ITossupWord): string =>
+        word.canBuzzOn ? `qw_${word.wordIndex}` : `nqw_${word.nonWordIndex}`;
+    const renderWord = (word: ITossupWord, trailingSpace = true): JSX.Element => (
+        <QuestionWordWrapper
+            key={wordKey(word)}
+            correctBuzzIndex={correctBuzzIndex}
+            index={word.canBuzzOn ? word.wordIndex : undefined}
+            isLastWord={word.canBuzzOn && word.isLastWord}
+            selectedWordRef={selectedWordRef}
+            trailingSpace={trailingSpace}
+            word={word.word}
+            wrongBuzzIndexes={wrongBuzzIndexes}
+            {...props}
+        />
     );
+
+    const uiState: UIState = props.appState.uiState;
+    const tossupNumber: JSX.Element = <span key="tuNumber">{props.tossupNumber}. </span>;
+    let questionWords: React.ReactNode[];
+    // Extra class for the question text: the paragraph view with guides above spaces its lines out
+    let questionTextLayoutClass: string | undefined;
+    if (!uiState.clueLines && !uiState.pronunciationGuidesAbove) {
+        questionWords = [tossupNumber, ...words.map((word) => renderWord(word))];
+    } else {
+        const guidesAbove: boolean = uiState.pronunciationGuidesAbove;
+        const layout: IReadingLayout = buildReadingLayout(
+            words,
+            gameFormat.powers.map((power) => power.marker)
+        );
+        const layoutClasses: ILayoutClassNames = getLayoutClassNames(
+            uiState.pronunciationGuideColor ?? (uiState.useDarkMode ? "#f2c060" : "#7a4d00"),
+            uiState.pronunciationGuideAboveSize
+        );
+
+        // In the paragraph view the guide sits in the space between lines, which are spaced out evenly to make room;
+        // in clue lines a line with a guide grows to fit it
+        const guidesInLeading = !uiState.clueLines;
+        if (guidesAbove && guidesInLeading) {
+            questionTextLayoutClass = layoutClasses.spacedParagraph;
+        }
+
+        const renderGuidedAbove = (unit: IGuidedUnit, spaceAfter: boolean): JSX.Element => {
+            // The anchored words are a run at the start; any words between them and the guide follow
+            const anchoredCount: number = unit.anchored.filter((value) => value).length;
+            const anchoredWords: ITossupWord[] = unit.words.slice(0, anchoredCount);
+            const rest: ITossupWord[] = unit.words.slice(anchoredCount);
+            // IPA carries its own stress marks, so it isn't split into bold syllables
+            const guideContent: JSX.Element[] = uiState.pronunciationGuidesIpa
+                ? [
+                      <span key="ipa" className={layoutClasses.ipa}>
+                          {respellingToIpa(unit.guide)}
+                      </span>,
+                  ]
+                : guideSyllables(unit.guide).map((syllable, index) => (
+                      <span key={index} className={syllable.stressed ? layoutClasses.stressed : undefined}>
+                          {syllable.text}
+                      </span>
+                  ));
+            return (
+                <span key={`guided_${wordKey(unit.words[0])}`} className={layoutClasses.guided}>
+                    <span className={guidesInLeading ? layoutClasses.guidedWordsInLeading : layoutClasses.guidedWords}>
+                        <span
+                            className={`${layoutClasses.guideText} ${
+                                guidesInLeading ? layoutClasses.guideOverWords : layoutClasses.guideAtTop
+                            }`}
+                            aria-hidden="true"
+                        >
+                            {guideContent}
+                        </span>
+                        {/* Invisible and no height: only makes the box at least as wide as the guide */}
+                        <span className={layoutClasses.guideSizer} aria-hidden="true">
+                            {guideContent}
+                        </span>
+                        <span title={unit.guide}>
+                            {anchoredWords.map((word, index) => renderWord(word, index < anchoredWords.length - 1))}
+                        </span>
+                    </span>
+                    {rest.length > 0 ? "\u00a0" : undefined}
+                    {rest.map((word, index) => renderWord(word, index < rest.length - 1))}
+                    {unit.tail.length > 0 ? <FormattedText segments={unit.tail} /> : undefined}
+                    {spaceAfter ? "\u00a0" : undefined}
+                </span>
+            );
+        };
+        const renderUnit = (unit: ReadingUnit, spaceAfter: boolean): JSX.Element[] => {
+            if (unit.kind === "word") {
+                return [renderWord(unit.word, spaceAfter)];
+            }
+
+            if (unit.kind === "other" || !guidesAbove) {
+                const all: ITossupWord[] = unit.kind === "other" ? unit.words : unit.words.concat(unit.guideWords);
+                return all.map((word, index) => renderWord(word, index < all.length - 1 || spaceAfter));
+            }
+
+            return [renderGuidedAbove(unit, spaceAfter)];
+        };
+        const renderUnits = (units: ReadingUnit[], spaceAtEnd: boolean): JSX.Element[] =>
+            units.flatMap((unit, index) => renderUnit(unit, index < units.length - 1 || spaceAtEnd));
+
+        if (!uiState.clueLines) {
+            questionWords = [tossupNumber, ...renderUnits(layout.units, true)];
+            if (layout.end != undefined) {
+                questionWords.push(renderWord(layout.end));
+            }
+        } else {
+            const clues: IPhrase[][] = clueLinesOf(layout.units, uiState.clueLinesSplitSentences);
+            questionWords = clues.map((clue, clueIndex) => (
+                <span key={`clue_${clueIndex}`} className={layoutClasses.clue}>
+                    {clueIndex === 0 ? tossupNumber : undefined}
+                    {renderUnits(
+                        clue.flatMap((phrase) => phrase.units),
+                        false
+                    )}
+                    {clueIndex === clues.length - 1 && layout.end != undefined ? (
+                        <> {renderWord(layout.end)}</>
+                    ) : undefined}
+                </span>
+            ));
+
+            // A tossup with no text still needs its end marker to be buzzable
+            if (clues.length === 0) {
+                questionWords = [tossupNumber, ...(layout.end != undefined ? [renderWord(layout.end)] : [])];
+            }
+        }
+    }
 
     const throwOutClickHandler: () => void = () => {
         TossupQuestionController.throwOutTossup(
@@ -137,7 +257,11 @@ export const TossupQuestion = observer(function TossupQuestion(props: IQuestionP
             <div ref={tossupTextRef}>
                 <FocusZone
                     as="div"
-                    className={classes.tossupQuestionText}
+                    className={
+                        questionTextLayoutClass != undefined
+                            ? `${classes.tossupQuestionText} ${questionTextLayoutClass}`
+                            : classes.tossupQuestionText
+                    }
                     shouldRaiseClicks={true}
                     direction={FocusZoneDirection.bidirectional}
                     onClick={selectWordFromClickHandler}
@@ -209,7 +333,7 @@ const QuestionWordWrapper = observer(function QuestionWordWrapper(props: IQuesti
                 componentRef={selected ? props.selectedWordRef : undefined}
             />
             {buzzMenu}
-            &nbsp;
+            {props.trailingSpace === false ? undefined : <>&nbsp;</>}
         </>
     );
 });
@@ -232,6 +356,9 @@ interface IQuestionWordWrapperProps {
     selectedWordRef: React.MutableRefObject<null>;
     tossup: Tossup;
     tossupNumber: number;
+    // The non-breaking space after the word. Off where something else follows it directly (a guide's punctuation)
+    // or where a normal space should let the line break (between phrases in clue lines).
+    trailingSpace?: boolean;
     word: IFormattedText[];
     wrongBuzzIndexes: number[];
 }
@@ -260,3 +387,114 @@ const getClassNames = (): ITossupQuestionClassNames =>
             alignItems: "center",
         },
     });
+
+interface ILayoutClassNames {
+    clue: string;
+    guided: string;
+    guidedWords: string;
+    guidedWordsInLeading: string;
+    guideText: string;
+    guideAtTop: string;
+    guideOverWords: string;
+    spacedParagraph: string;
+    stressed: string;
+    ipa: string;
+    guideSizer: string;
+}
+
+// Clue lines and guides above words, after the Round 14 reader preview.
+const getLayoutClassNames = memoizeFunction(
+    // guideScale: the guide's size relative to the question text
+    (guideColor: string, guideScale: number): ILayoutClassNames =>
+        mergeStyleSets({
+            // Each clue starts a new line, with a hanging indent so clue starts stand out. Inside a clue the text
+            // flows like a paragraph, filling each line.
+            clue: {
+                display: "block",
+                paddingLeft: "1.1em",
+                textIndent: "-1.1em",
+                selectors: {
+                    // A little more room between clues than between the lines inside one
+                    "& + &": { marginTop: "0.4em" },
+                    // Each word is a box of its own, so it would take the clue's negative indent too
+                    "& [data-is-focusable='true']": { textIndent: "0" },
+                },
+            },
+            guided: {
+                whiteSpace: "nowrap",
+            },
+            // Room for the guide only where there is one: that line grows, the rest of the question doesn't
+            // A guide wider than its words widens the box (see guideSizer); the words sit in the middle and the
+            // underline runs the whole width, so the reader sees how far the guide reaches
+            guidedWords: {
+                position: "relative",
+                display: "inline-block",
+                textIndent: "0",
+                textAlign: "center",
+                lineHeight: "normal",
+                borderBottom: `2px solid ${guideColor}`,
+                paddingTop: `calc(${guideScale} * 1.1em + 0.1em)`,
+            },
+            // Paragraph view: the box is just the words' height, so the guide can sit right above the letters
+            guidedWordsInLeading: {
+                position: "relative",
+                display: "inline-block",
+                textIndent: "0",
+                textAlign: "center",
+                lineHeight: "normal",
+                borderBottom: `2px solid ${guideColor}`,
+            },
+            // Every line is spaced out the same, whether or not it has a guide, so the text doesn't jump. Words keep
+            // their normal height, so a selected or hovered word isn't highlighted the whole height of the line.
+            spacedParagraph: {
+                // 2.1 with the default 75% guides; bigger guides need more room between lines
+                lineHeight: `${1.35 + guideScale}`,
+                selectors: {
+                    "& [data-is-focusable='true']": { lineHeight: "normal" },
+                },
+            },
+            // Starts at the words' left edge; a guide longer than its words runs past them without pushing the text
+            // apart
+            guideText: {
+                position: "absolute",
+                left: 0,
+                right: 0,
+                textAlign: "center",
+                whiteSpace: "nowrap",
+                fontSize: `${guideScale}em`,
+                // A string: Fluent turns a bare 1 into 1px
+                lineHeight: "1",
+                fontWeight: 500,
+                letterSpacing: "0.01em",
+                color: guideColor,
+                pointerEvents: "none",
+                userSelect: "none",
+            },
+            guideAtTop: {
+                top: 0,
+            },
+            guideOverWords: {
+                bottom: "calc(100% - 0.1em)",
+            },
+            stressed: {
+                fontWeight: 800,
+            },
+            // IPA letters are told apart by small shapes (ɑ/a, ʊ/u): regular weight, no extra spacing
+            ipa: {
+                fontWeight: 400,
+                letterSpacing: 0,
+            },
+            guideSizer: {
+                display: "block",
+                height: 0,
+                overflow: "hidden",
+                visibility: "hidden",
+                whiteSpace: "nowrap",
+                fontSize: `${guideScale}em`,
+                fontWeight: 500,
+                letterSpacing: "0.01em",
+                // A little past the guide on each side, so its ends don't touch the next word
+                padding: "0 0.25em",
+            },
+        })
+);

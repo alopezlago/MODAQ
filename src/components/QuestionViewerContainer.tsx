@@ -35,6 +35,6 @@ const getClassNames = (): IQuestionViewerContainerClassNames =>
             display: "flex",
             justifyContent: "center",
             height: "5vh",
-            margin: 10,
+            margin: "0 10px 10px",
         },
     });

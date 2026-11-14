@@ -14,12 +14,14 @@ import { choosePadPosition, IPadPosition, IPadRect } from "./PlayerPadPlacement"
 import { AppState } from "../state/AppState";
 import { ITossupWord, Tossup } from "../state/PacketState";
 import { Player } from "../state/TeamState";
+import { keyLabel, resolveShortcuts, ShortcutAction } from "../state/ModeratorShortcuts";
 
 /**
  * The floating pad for recording a tossup buzz. Players are laid out left to right, the way they sit. It opens on a buzz -- Space, a click on a word, or Shift+E -- with the
  * buzz point on a word, and floats over the page so the question and bonus text don't move: next to the word when
  * it was clicked (a short mouse move to the buttons), otherwise at the bottom of the window. Each player has a correct (✓) and wrong (✗) button and a protest button; the first eight
- * players also have shortcuts (1-8 for correct, Shift+1-8 for wrong). The arrow keys move the buzz point and
+ * players also have shortcuts (1-8 for correct, Shift+1-8 for wrong, or each team's own keys when the moderator
+ * remapped them). The arrow keys move the buzz point and
  * Escape closes the pad.
  */
 export const PlayerPad = observer(function PlayerPad(props: IPlayerPadProps): JSX.Element | null {
@@ -73,9 +75,16 @@ export const PlayerPad = observer(function PlayerPad(props: IPlayerPadProps): JS
     const word: string = words[wordIndex]?.word.map((segment) => segment.text).join("") ?? "";
     const teamNames: string[] = appState.activeGame.teamNames;
     const players: Player[] = TossupQuestionController.getOrderedPlayers(appState);
+    const keys: (string | undefined)[] = TossupQuestionController.getPlayerPadKeys(appState);
+    const actions: Record<ShortcutAction, string> = resolveShortcuts(uiState.moderatorShortcuts).actions;
+    const buzzedInKeys: IBuzzedInKeys = {
+        correct: keyLabel(actions.buzzedInCorrect),
+        wrong: keyLabel(actions.buzzedInWrong),
+    };
     const rows: IPlayerPadRow[] = players.map((player, index) => ({
         player,
         index,
+        shortcut: keys[index] != undefined ? keyLabel(keys[index]) : undefined,
         ...TossupQuestionController.getPlayerBuzzState(appState, player),
     }));
     // Klaxon's buzz queue says who has the buzzer; their seat is marked, and C/W act on them
@@ -89,7 +98,9 @@ export const PlayerPad = observer(function PlayerPad(props: IPlayerPadProps): JS
     // A room of twenty (a shootout), or more players than the number keys reach: a seat card each made the pad as
     // wide as the window, over the question and the host's panel. Instead the player with the buzzer gets a row of
     // their own on top, and everyone else a compact grid of name, correct and wrong.
-    const compact: boolean = isIndividualGame || players.length > TossupQuestionController.maximumPlayerPadShortcuts;
+    const compact: boolean =
+        isIndividualGame ||
+        (players.length > TossupQuestionController.maximumPlayerPadShortcuts && keys.some((key) => key == undefined));
     const buzzedInRow: IPlayerPadRow | undefined = buzzedInIndex >= 0 ? rows[buzzedInIndex] : undefined;
 
     return (
@@ -111,7 +122,9 @@ export const PlayerPad = observer(function PlayerPad(props: IPlayerPadProps): JS
                                 Buzz on <strong>{word}</strong>
                             </span>
                             <span className={classes.hint}>
-                                {buzzedInName != undefined ? `C / W for ${buzzedInName} · ` : ""}← → ↑ ↓ move · Esc
+                                {buzzedInName != undefined
+                                    ? `${buzzedInKeys.correct} / ${buzzedInKeys.wrong} for ${buzzedInName} · `
+                                    : ""}← → ↑ ↓ move · Esc
                                 closes
                             </span>
                             <button
@@ -133,6 +146,7 @@ export const PlayerPad = observer(function PlayerPad(props: IPlayerPadProps): JS
                                         row={buzzedInRow}
                                         isTeamOut={false}
                                         hasBuzzer={true}
+                                        buzzedInKeys={buzzedInKeys}
                                     />
                                 )}
                                 <div className={classes.grid}>
@@ -146,6 +160,7 @@ export const PlayerPad = observer(function PlayerPad(props: IPlayerPadProps): JS
                                                 row={row}
                                                 isTeamOut={teamsWithWrongBuzz.has(row.player.teamName)}
                                                 hasBuzzer={false}
+                                                buzzedInKeys={buzzedInKeys}
                                             />
                                         ))}
                                 </div>
@@ -170,6 +185,7 @@ export const PlayerPad = observer(function PlayerPad(props: IPlayerPadProps): JS
                                                         row={row}
                                                         isTeamOut={teamsWithWrongBuzz.has(teamName)}
                                                         hasBuzzer={row.index === buzzedInIndex}
+                                                        buzzedInKeys={buzzedInKeys}
                                                     />
                                                 ))}
                                         </div>
@@ -322,8 +338,7 @@ function ShiftIcon(): JSX.Element {
 // in the order they were entered in the New Game dialog, which is meant to mirror how they sit.
 function PlayerPadSeat(props: IPlayerPadSeatProps): JSX.Element {
     const { appState, classes, row } = props;
-    const shortcut: string | undefined =
-        row.index < TossupQuestionController.maximumPlayerPadShortcuts ? String(row.index + 1) : undefined;
+    const shortcut: string | undefined = row.shortcut;
     const hasBuzz: boolean = row.buzzPosition >= 0;
 
     return (
@@ -392,10 +407,13 @@ function PlayerPadSeat(props: IPlayerPadSeatProps): JSX.Element {
 // the C and W keys; the first eight keep their number keys. Protest shows only once the player has buzzed.
 function PlayerPadLine(props: IPlayerPadSeatProps): JSX.Element {
     const { appState, classes, row } = props;
-    const number: string | undefined =
-        row.index < TossupQuestionController.maximumPlayerPadShortcuts ? String(row.index + 1) : undefined;
-    const correctKey: string | undefined = props.hasBuzzer ? "C" : number;
-    const wrongKey: string | undefined = props.hasBuzzer ? "W" : number != undefined ? `Shift+${number}` : undefined;
+    const number: string | undefined = row.shortcut;
+    const correctKey: string | undefined = props.hasBuzzer ? props.buzzedInKeys.correct : number;
+    const wrongKey: string | undefined = props.hasBuzzer
+        ? props.buzzedInKeys.wrong
+        : number != undefined
+        ? `Shift+${number}`
+        : undefined;
     const hasBuzz: boolean = row.buzzPosition >= 0;
 
     return (
@@ -422,7 +440,7 @@ function PlayerPadLine(props: IPlayerPadSeatProps): JSX.Element {
                 onMouseDown={preventFocus}
                 onClick={() => TossupQuestionController.recordPlayerPadBuzz(appState, row.index, /* isCorrect */ true)}
             >
-                ✓{props.hasBuzzer && <span className={classes.shortcut}>C</span>}
+                ✓{props.hasBuzzer && <span className={classes.shortcut}>{props.buzzedInKeys.correct}</span>}
             </button>
             <button
                 className={`${classes.lineButton} ${classes.wrongButton} ${row.isWrong ? classes.wrongChecked : ""}`}
@@ -432,7 +450,7 @@ function PlayerPadLine(props: IPlayerPadSeatProps): JSX.Element {
                 onMouseDown={preventFocus}
                 onClick={() => TossupQuestionController.recordPlayerPadBuzz(appState, row.index, /* isCorrect */ false)}
             >
-                ✗{props.hasBuzzer && <span className={classes.shortcut}>W</span>}
+                ✗{props.hasBuzzer && <span className={classes.shortcut}>{props.buzzedInKeys.wrong}</span>}
             </button>
             {hasBuzz && (
                 <button
@@ -462,6 +480,14 @@ interface IPlayerPadRow extends TossupQuestionController.IPlayerBuzzState {
 
     /** Index in the pad's order, which the shortcuts use */
     index: number;
+
+    /** The player's key as shown ("1", "Q"), if they have one */
+    shortcut: string | undefined;
+}
+
+interface IBuzzedInKeys {
+    correct: string;
+    wrong: string;
 }
 
 interface IPlayerPadSeatProps {
@@ -474,6 +500,9 @@ interface IPlayerPadSeatProps {
 
     /** The host (Klaxon) says this player has the buzzer */
     hasBuzzer: boolean;
+
+    /** The keys that mark whoever has the buzzer */
+    buzzedInKeys: IBuzzedInKeys;
 }
 
 interface IPlayerPadClassNames {

@@ -1,4 +1,6 @@
 import * as React from "react";
+import { chordOf, keyLabel, resolveShortcuts } from "../state/ModeratorShortcuts";
+import { loadDeviceSettings } from "../state/DeviceSettings";
 import { requestProtestRecord } from "./protestRecord";
 import {
     KlaxonApi,
@@ -1158,17 +1160,24 @@ export function BuzzPanel(props: {
 
     // In MODAQ mode Space drives the MODAQ buzz menu, so "r" resets the Klaxon
     // buzzer (matching Space-to-reset in the plain reader view), and "t" runs
-    // the bonus timer.
+    // the bonus timer -- unless the moderator remapped them (Options >
+    // Keyboard shortcuts, saved with MODAQ's device settings). Read at each
+    // press, so a change applies at once. A player's key in a live tossup is
+    // taken first by MODAQ (capture phase) and never reaches this.
     React.useEffect(() => {
         const onKey = (event: KeyboardEvent): void => {
-            if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) {
+            if (event.repeat || isTextEntry(event.target)) {
                 return;
             }
-            if ((event.key === "r" || event.key === "R") && !isTextEntry(event.target)) {
+            const chord = chordOf(event);
+            if (chord == undefined) {
+                return;
+            }
+            const actions = resolveShortcuts(loadDeviceSettings()?.moderatorShortcuts).actions;
+            if (chord === actions.resetBuzzer) {
                 event.preventDefault();
                 client.resetBuzzer();
-            }
-            if ((event.key === "t" || event.key === "T") && !isTextEntry(event.target)) {
+            } else if (chord === actions.bonusTimer) {
                 event.preventDefault();
                 startTimer();
             }
@@ -1179,6 +1188,11 @@ export function BuzzPanel(props: {
 
     const queue = state?.queue ?? [];
     const buzzed = queue.length > 0;
+
+    // The reset and timer keys as the moderator set them; the panel re-renders with the room often enough
+    const hostActions = resolveShortcuts(loadDeviceSettings()?.moderatorShortcuts).actions;
+    const resetKey = keyLabel(hostActions.resetBuzzer).toLowerCase();
+    const timerKey = keyLabel(hostActions.bonusTimer).toLowerCase();
 
     // A new buzz (not one already on the board when the page loaded): its key
     // restarts the alert animations; it clears a moment later.
@@ -1568,7 +1582,7 @@ export function BuzzPanel(props: {
     const hints = (
         <>
             <p className="klaxon-hint">
-                Press <kbd>r</kbd> to reset for the next tossup.
+                Press <kbd>{resetKey}</kbd> to reset for the next tossup.
             </p>
             {/* Afterwards, when somebody asks what happened to their buzz: every
                 buzz, clear, withdrawal and chat line, stamped and in order. */}
@@ -1668,12 +1682,12 @@ export function BuzzPanel(props: {
                     <button
                         onClick={() => client.resetBuzzer()}
                         disabled={!buzzed}
-                        title="Accidental buzz (r). Clears without scoring."
+                        title={`Accidental buzz (${resetKey}). Clears without scoring.`}
                     >
-                        Accidental <kbd>r</kbd>
+                        Accidental <kbd>{resetKey}</kbd>
                     </button>
-                    <button onClick={startTimer} title="5-second timer (t). Only you see it.">
-                        5s timer <kbd>t</kbd>
+                    <button onClick={startTimer} title={`5-second timer (${timerKey}). Only you see it.`}>
+                        5s timer <kbd>{timerKey}</kbd>
                     </button>
                     {queueMode && (
                         <button onClick={() => client.nextBuzz()} disabled={!buzzed} title="Next buzzer">

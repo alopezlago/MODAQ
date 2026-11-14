@@ -1,4 +1,5 @@
 import React from "react";
+import * as ModeratorShortcuts from "../state/ModeratorShortcuts";
 import { AppState } from "../state/AppState";
 import { Cycle } from "../state/Cycle";
 import { IBuzzPointPlacement, UIState } from "../state/UIState";
@@ -506,6 +507,19 @@ export function getOrderedPlayers(appState: AppState): Player[] {
 
 // The player pad's number keys cover this many players
 export const maximumPlayerPadShortcuts = 8;
+
+/**
+ * Each pad position's key (correct; Shift+ the same key is wrong), from the moderator's shortcuts: 1-8 in pad order
+ * by default, or each team on its own row of the keyboard. Undefined where a player has no key.
+ */
+export function getPlayerPadKeys(appState: AppState): (string | undefined)[] {
+    return ModeratorShortcuts.playerKeys(
+        ModeratorShortcuts.resolveShortcuts(appState.uiState.moderatorShortcuts),
+        getOrderedPlayers(appState),
+        appState.activeGame.teamNames,
+        appState.activeGame.isIndividualGame
+    );
+}
 
 /**
  * Records a buzz from the player pad or its shortcuts (1-8 for correct, Shift+1-8 for wrong) for the player at

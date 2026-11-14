@@ -10,6 +10,7 @@ import { AppState } from "../state/AppState";
 import { ILabelStyles, Label, TooltipHost } from "@fluentui/react";
 import { useAppState } from "../contexts/StateContext";
 import { StatusDisplayType } from "../state/StatusDisplayType";
+import { keyLabel, resolveShortcuts } from "../state/ModeratorShortcuts";
 
 const ReturnKeyCode = 13;
 const questionNumberTextStyle: Partial<ITextFieldStyles> = {
@@ -55,7 +56,7 @@ export const CycleChooser = observer(function CycleChooser() {
     const previousButton: JSX.Element = (
         <TooltipHost
             aria-describedby={previousButtonTooltipId}
-            content="Previous (B or P)"
+            content={`Previous (${keyLabel(resolveShortcuts(appState.uiState.moderatorShortcuts).actions.previous)})`}
             id={previousButtonTooltipId}
         >
             <DefaultButton
@@ -88,7 +89,7 @@ export const CycleChooser = observer(function CycleChooser() {
             </PrimaryButton>
         );
     } else {
-        nextButtonTooltip = "Next (N)";
+        nextButtonTooltip = `Next (${keyLabel(resolveShortcuts(appState.uiState.moderatorShortcuts).actions.next)})`;
         nextButton = (
             <DefaultButton
                 className="next-question"

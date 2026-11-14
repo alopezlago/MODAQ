@@ -8,6 +8,7 @@ import { ExportToJsonDialog } from "./dialogs/ExportToJsonDialog";
 import { ImportGameDialog } from "./dialogs/ImportGameDialog";
 import { FontDialog } from "./dialogs/FontDialog";
 import { HelpDialog } from "./dialogs/HelpDialog";
+import { KeyboardShortcutsDialog } from "./dialogs/KeyboardShortcutsDialog";
 import { CustomizeGameFormatDialog } from "./dialogs/CustomizeGameFormatDialog";
 import { ErrataDialog } from "./dialogs/ErrataDialog";
 import { AddQuestionsDialog } from "./dialogs/AddQuestionsDialog";
@@ -40,6 +41,7 @@ export const ModalDialogContainer = observer(function ModalDialogContainer() {
             <ExportToSheetsDialog />
             <FontDialog />
             <HelpDialog />
+            <KeyboardShortcutsDialog />
             <ImportGameDialog />
             <ImportFromQBJDialog />
             <MessageDialog />

@@ -50,6 +50,13 @@ import { IHostSettings } from "../state/IHostSettings";
 import { Cycle } from "../state/Cycle";
 import { UIState } from "../state/UIState";
 import {
+    chordOf,
+    findPlayerKey,
+    IModeratorShortcuts,
+    resolveShortcuts,
+    ShortcutAction,
+} from "../state/ModeratorShortcuts";
+import {
     applyDeviceSettings,
     deviceLocalUiSettings,
     keepDeviceSettings,
@@ -1273,11 +1280,11 @@ function initializeControl(appState: AppState, props: IModaqControlProps, onRead
         playerShortcutHandler(event, appState);
     document.addEventListener("keydown", playerShortcutKeyListener, /* useCapture */ true);
 
-    // Space is the buzz shortcut, but it acts on keyup (above). Stop its keydown from scrolling the page (or
+    // The buzz key (Space unless remapped) acts on keyup (above). Stop its keydown from scrolling the page (or
     // clicking a focused button) when it's serving as the shortcut -- i.e. not while typing or in a dialog.
     const preventSpaceScrollListener: (event: KeyboardEvent) => void = (event: KeyboardEvent) => {
         if (
-            event.key === " " &&
+            chordOf(event) === resolveShortcuts(appState.uiState.moderatorShortcuts).actions.buzz &&
             !isTextEntryElement(event.target) &&
             appState.uiState.dialogState.visibleDialog === ModalVisibilityStatus.None &&
             !appState.uiState.buzzMenuState.visible
@@ -1358,6 +1365,12 @@ function errataPadShortcutHandler(event: KeyboardEvent, appState: AppState): voi
         return;
     }
 
+    // The errata key closes the pad it opened
+    if (chordOf(event) === resolveShortcuts(appState.uiState.moderatorShortcuts).actions.errataPad) {
+        ErrataPadController.hidePad(appState);
+        return;
+    }
+
     switch (event.code) {
         case "KeyT":
             ErrataPadController.setQuestionType(appState, "tossup");
@@ -1370,7 +1383,6 @@ function errataPadShortcutHandler(event: KeyboardEvent, appState: AppState): voi
             ErrataPadController.openDialog(appState);
             break;
         case "Escape":
-        case "KeyE":
             ErrataPadController.hidePad(appState);
             break;
         default:
@@ -1420,31 +1432,37 @@ function buzzMenuShortcutHandler(event: KeyboardEvent, appState: AppState): void
 // The keyup of a key whose keydown was already handled as a player shortcut, so it isn't handled twice
 let handledPlayerShortcutCode: string | undefined;
 
-// 1-8 mark the player at that position (the player pad's order) correct; Shift+1-8 mark them wrong. They act while
-// the tossup is live or the player pad is open; once a tossup is answered, the numbers toggle bonus parts instead.
+// A player's key (1-8 by default, or each team's own row) marks the player at that position correct; with Shift,
+// wrong. They act while the tossup is live or the player pad is open; once a tossup is answered, the numbers toggle
+// bonus parts instead.
 function playerShortcutHandler(event: KeyboardEvent, appState: AppState): void {
     const uiState: UIState = appState.uiState;
     if (
         uiState.dialogState.visibleDialog !== ModalVisibilityStatus.None ||
         uiState.buzzMenuState.visible ||
-        isTextEntryElement(event.target) ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.metaKey
+        isTextEntryElement(event.target)
     ) {
         return;
     }
 
-    // Use the physical key, since Shift changes event.key ("1" becomes "!"). C and W mark whoever has the host's
-    // buzzer (Klaxon's queue), for a room with more players than number keys.
-    const match: RegExpExecArray | null = /^(?:Digit|Numpad)([1-8])$/.exec(event.code);
+    // The physical key, since Shift changes event.key ("1" becomes "!"). The correct and wrong keys for whoever has
+    // the host's buzzer (Klaxon's queue) are for a room with more players than keys.
+    const chord: string | undefined = chordOf(event);
+    if (chord == undefined) {
+        return;
+    }
+
+    const shortcuts: IModeratorShortcuts = resolveShortcuts(uiState.moderatorShortcuts);
+    const playerKey: { index: number; isCorrect: boolean } | undefined = findPlayerKey(
+        chord,
+        TossupQuestionController.getPlayerPadKeys(appState)
+    );
     const buzzedInKey: boolean =
-        (event.code === "KeyC" || event.code === "KeyW") &&
-        !event.shiftKey &&
+        (chord === shortcuts.actions.buzzedInCorrect || chord === shortcuts.actions.buzzedInWrong) &&
         TossupQuestionController.getBuzzedInPlayerIndex(appState) >= 0;
     const cycle: Cycle | undefined = appState.activeGame.cycles[uiState.cycleIndex];
     if (
-        (match == null && !buzzedInKey) ||
+        (playerKey == undefined && !buzzedInKey) ||
         cycle == undefined ||
         (cycle.correctBuzz != undefined && uiState.buzzPointPlacement == undefined)
     ) {
@@ -1458,12 +1476,15 @@ function playerShortcutHandler(event: KeyboardEvent, appState: AppState): void {
     }
 
     handledPlayerShortcutCode = event.code;
-    if (match == null) {
-        TossupQuestionController.recordBuzzedInPlayerBuzz(appState, /* isCorrect */ event.code === "KeyC");
+    if (playerKey == undefined) {
+        TossupQuestionController.recordBuzzedInPlayerBuzz(
+            appState,
+            /* isCorrect */ chord === shortcuts.actions.buzzedInCorrect
+        );
         return;
     }
 
-    TossupQuestionController.recordPlayerPadBuzz(appState, Number(match[1]) - 1, /* isCorrect */ !event.shiftKey);
+    TossupQuestionController.recordPlayerPadBuzz(appState, playerKey.index, playerKey.isCorrect);
 }
 
 // While the player pad is open, the arrow keys move the buzz point: Left/Right by a word, Up/Down to the word above
@@ -1526,44 +1547,47 @@ function shortcutHandler(event: KeyboardEvent, appState: AppState): void {
         return;
     }
 
-    switch (event.key.toUpperCase()) {
-        case "E":
-            if (event.shiftKey) {
+    // The remappable keys (Options > Keyboard shortcuts)
+    const chord: string | undefined = chordOf(event);
+    const actions: Record<ShortcutAction, string> = resolveShortcuts(appState.uiState.moderatorShortcuts).actions;
+    if (chord != undefined) {
+        let handled = true;
+        switch (chord) {
+            case actions.buzzAtEnd:
                 // Open the player pad at the end of the tossup
                 TossupQuestionController.placeBuzzPointAtEnd(appState);
-            } else {
+                break;
+            case actions.errataPad:
                 // Note an erratum on the question being read
                 ErrataPadController.showPad(appState);
-            }
+                break;
+            case actions.buzz:
+                // The buzz shortcut marks the buzz point (where the reader is, when the microphone is tracking
+                // them) and opens the player pad there
+                TossupQuestionController.handleBuzzShortcut(appState);
+                break;
+            case actions.next:
+                // Same step-by-step order the Next button follows, so the shortcut doesn't skip a bonus
+                if (!CycleChooserController.isOnLastStep(appState)) {
+                    CycleChooserController.next(appState);
+                }
+                break;
+            case actions.previous:
+                CycleChooserController.previous(appState);
+                break;
+            default:
+                handled = false;
+                break;
+        }
+
+        if (handled) {
             event.preventDefault();
             event.stopPropagation();
-            break;
+            return;
+        }
+    }
 
-        case " ":
-            // Space is the buzz shortcut: it marks the buzz point (where the reader is, when the microphone is
-            // tracking them) and opens the player pad there
-            TossupQuestionController.handleBuzzShortcut(appState);
-
-            event.preventDefault();
-            event.stopPropagation();
-            break;
-
-        case "N":
-            // Same step-by-step order the Next button follows, so the shortcut doesn't skip a bonus
-            if (!CycleChooserController.isOnLastStep(appState)) {
-                CycleChooserController.next(appState);
-            }
-            event.preventDefault();
-            event.stopPropagation();
-
-            break;
-
-        case "P":
-            CycleChooserController.previous(appState);
-            event.preventDefault();
-            event.stopPropagation();
-            break;
-
+    switch (event.key.toUpperCase()) {
         case "1":
         case "2":
         case "3":

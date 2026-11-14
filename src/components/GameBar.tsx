@@ -12,7 +12,7 @@ import * as BonusQuestionController from "./BonusQuestionController";
 import * as ReorderTeamsDialogController from "./dialogs/ReorderTeamsDialogController";
 import * as TossupQuestionController from "./TossupQuestionController";
 import { GameState } from "../state/GameState";
-import { UIState } from "../state/UIState";
+import { AnswerBreakdownMode, UIState } from "../state/UIState";
 import { Cycle } from "../state/Cycle";
 import { Bonus, Tossup } from "../state/PacketState";
 import { Player } from "../state/TeamState";
@@ -421,6 +421,14 @@ function getOptionsSubMenuItems(appState: AppState): ICommandBarItemProps[] {
             },
         },
         {
+            key: "keyboardShortcuts",
+            text: "Keyboard shortcuts...",
+            title: "Change the keys for buzzing, the player pad, errata and moving between questions",
+            onClick: () => {
+                appState.uiState.dialogState.showKeyboardShortcutsDialog();
+            },
+        },
+        {
             key: "trackReader",
             text: "Follow reading with microphone",
             title: "Listen to the microphone and move the buzz point to where the reader is in the tossup",
@@ -557,12 +565,89 @@ function getViewSubMenuItems(appState: AppState): ICommandBarItemProps[] {
             onClick: () => appState.uiState.toggleHideBonusOnDeadTossup(),
         },
         {
+            key: "scrollToBonusOnCorrect",
+            text: "Scroll to the bonus after a correct buzz",
+            title: "When a tossup is marked correct, scroll the bonus to the top of the screen",
+            canCheck: true,
+            checked: appState.uiState.scrollToBonusOnCorrect,
+            // One question at a time shows the bonus on its own, after Next
+            disabled: appState.uiState.oneQuestionAtATime,
+            onClick: () => appState.uiState.toggleScrollToBonusOnCorrect(),
+        },
+        {
             key: "showPronunciationAnchors",
             text: "Pronunciation anchors",
             title: "Color the words a pronunciation guide is coming for maroon. Turn this off to read those words like any other word.",
             canCheck: true,
             checked: !appState.uiState.hidePronunciationAnchors,
             onClick: () => appState.uiState.togglePronunciationAnchors(),
+        },
+        {
+            key: "clueLines",
+            text: "Clue lines (experimental)",
+            title: "Start every clue of a tossup on its own line, with a hanging indent",
+            canCheck: true,
+            checked: appState.uiState.clueLines,
+            onClick: () => appState.uiState.toggleClueLines(),
+        },
+        {
+            key: "clueLinesSplitSentences",
+            text: "Clue lines: split long sentences",
+            title: "Also start a new line inside a sentence where a new clue or clause begins, such as after a semicolon or before \", which\". Decided by a small model that runs on this device; both lines keep at least six words.",
+            canCheck: true,
+            checked: appState.uiState.clueLinesSplitSentences,
+            disabled: !appState.uiState.clueLines,
+            onClick: () => appState.uiState.toggleClueLinesSplitSentences(),
+        },
+        {
+            key: "pronunciationGuidesAbove",
+            text: "Pronunciation guides above words",
+            title: "Draw each tossup pronunciation guide small above the word(s) it covers, instead of after them. Uses the packet's anchors when it has them; otherwise the guide covers as many words before it as it has.",
+            canCheck: true,
+            checked: appState.uiState.pronunciationGuidesAbove,
+            onClick: () => appState.uiState.togglePronunciationGuidesAbove(),
+        },
+        {
+            key: "pronunciationGuideAboveSize",
+            text: "Pronunciation guide size",
+            title: "How big the guides above words are, compared to the question text",
+            disabled: !appState.uiState.pronunciationGuidesAbove,
+            subMenuProps: {
+                items: [0.75, 0.9, 1, 1.2].map((size) => ({
+                    key: `pronunciationGuideAboveSize_${size}`,
+                    text: `${Math.round(size * 100)}%` + (size === 0.75 ? " (default)" : ""),
+                    canCheck: true,
+                    checked: appState.uiState.pronunciationGuideAboveSize === size,
+                    onClick: () => appState.uiState.setPronunciationGuideAboveSize(size),
+                })),
+            },
+        },
+        {
+            key: "pronunciationGuidesIpa",
+            text: "Pronunciation guides in IPA (experimental)",
+            title: "Show the guides above words in the International Phonetic Alphabet, converted from the packet's respelling (MON-dree-ahn becomes ˈmɒn.driː.ɑːn). Hover a guide to see it as written. Guides that aren't plain respellings stay as written.",
+            canCheck: true,
+            checked: appState.uiState.pronunciationGuidesIpa,
+            disabled: !appState.uiState.pronunciationGuidesAbove,
+            onClick: () => appState.uiState.togglePronunciationGuidesIpa(),
+        },
+        {
+            key: "answerBreakdown",
+            text: "Answer line breakdown",
+            title: "Show each answer line as a list: the answer, then what to accept, prompt on and reject, one per line",
+            subMenuProps: {
+                items: [
+                    { mode: "off", text: "Off" },
+                    { mode: "collapsed", text: "Behind an arrow (click ▸ to open)" },
+                    { mode: "expanded", text: "Always open" },
+                ].map((option) => ({
+                    key: `answerBreakdown_${option.mode}`,
+                    text: option.text,
+                    canCheck: true,
+                    checked: appState.uiState.answerBreakdown === option.mode,
+                    onClick: () => appState.uiState.setAnswerBreakdown(option.mode as AnswerBreakdownMode),
+                })),
+            },
         },
         {
             key: "useBuzzMenu",

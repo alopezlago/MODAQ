@@ -12,7 +12,8 @@ import { Clock } from "./Clock";
 import { ExportStatus } from "./ExportStatus";
 import { PacketNameLabel } from "./PacketNameLabel";
 
-const scoreboardAndQuestionViewerTokens: IStackTokens = { childrenGap: 20 };
+// Kept small: the gap sits between the score and the Previous/Next buttons, where empty space only pushes the question down
+const scoreboardAndQuestionViewerTokens: IStackTokens = { childrenGap: 8 };
 
 export const GameViewer = observer(function GameViewer() {
     const appState: AppState = useAppState();

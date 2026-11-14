@@ -37,6 +37,24 @@ export const QuestionViewer = observer(function QuestionViewer() {
     const game: GameState = appState.activeGame;
     const uiState: UIState = appState.uiState;
 
+    // Optionally bring the bonus into view when the tossup on screen is marked correct. Only a change on the same
+    // question counts, so loading a game or moving to a question that was already answered doesn't scroll.
+    const bonusRef: React.MutableRefObject<HTMLDivElement | null> = React.useRef(null);
+    const currentCycle: Cycle | undefined = game.playableCycles[uiState.cycleIndex];
+    const hasCorrectBuzz: boolean = currentCycle?.correctBuzz != undefined;
+    const lastSeen: React.MutableRefObject<{ cycle: Cycle | undefined; correct: boolean }> = React.useRef({
+        cycle: currentCycle,
+        correct: hasCorrectBuzz,
+    });
+    const scrollToBonus: boolean = uiState.scrollToBonusOnCorrect && !uiState.oneQuestionAtATime;
+    React.useEffect(() => {
+        const previous = lastSeen.current;
+        lastSeen.current = { cycle: currentCycle, correct: hasCorrectBuzz };
+        if (scrollToBonus && previous.cycle === currentCycle && !previous.correct && hasCorrectBuzz) {
+            bonusRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+    }, [currentCycle, hasCorrectBuzz, scrollToBonus]);
+
     // The question being read can outlive the game it belonged to for a moment:
     // load a 20-question packet while sitting on question 23 of a 23-question
     // one and this index is past the end until something puts it back. Drawing
@@ -139,7 +157,13 @@ export const QuestionViewer = observer(function QuestionViewer() {
                         <Separator styles={separatorStyles} />
                     </StackItem>
                 )}
-                {showBonus && <StackItem styles={stackItemStyles}>{bonus}</StackItem>}
+                {showBonus && (
+                    <StackItem styles={stackItemStyles}>
+                        <div ref={bonusRef} data-bonus="true">
+                            {bonus}
+                        </div>
+                    </StackItem>
+                )}
             </Stack>
         </div>
     );
