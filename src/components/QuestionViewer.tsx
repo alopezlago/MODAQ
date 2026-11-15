@@ -39,7 +39,10 @@ export const QuestionViewer = observer(function QuestionViewer() {
 
     // Optionally bring the bonus into view when the tossup on screen is marked correct. Only a change on the same
     // question counts, so loading a game or moving to a question that was already answered doesn't scroll.
+    // Having scrolled down to bonuses, moving to another question (Previous / Next) brings its tossup back to the
+    // top, or the reader would land partway down the next question.
     const bonusRef: React.MutableRefObject<HTMLDivElement | null> = React.useRef(null);
+    const tossupRef: React.MutableRefObject<HTMLDivElement | null> = React.useRef(null);
     const currentCycle: Cycle | undefined = game.playableCycles[uiState.cycleIndex];
     const hasCorrectBuzz: boolean = currentCycle?.correctBuzz != undefined;
     const lastSeen: React.MutableRefObject<{ cycle: Cycle | undefined; correct: boolean }> = React.useRef({
@@ -50,8 +53,16 @@ export const QuestionViewer = observer(function QuestionViewer() {
     React.useEffect(() => {
         const previous = lastSeen.current;
         lastSeen.current = { cycle: currentCycle, correct: hasCorrectBuzz };
-        if (scrollToBonus && previous.cycle === currentCycle && !previous.correct && hasCorrectBuzz) {
-            bonusRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (!scrollToBonus) {
+            return;
+        }
+        if (previous.cycle === currentCycle) {
+            if (!previous.correct && hasCorrectBuzz) {
+                bonusRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+        } else if (previous.cycle != undefined && currentCycle != undefined) {
+            // Straight there, not smooth: stepping through questions shouldn't animate each one.
+            tossupRef.current?.scrollIntoView({ behavior: "auto", block: "start" });
         }
     }, [currentCycle, hasCorrectBuzz, scrollToBonus]);
 
@@ -150,7 +161,11 @@ export const QuestionViewer = observer(function QuestionViewer() {
     return (
         <div className={classes.questionViewer}>
             <Stack>
-                {showTossup && <StackItem styles={stackItemStyles}>{tossup}</StackItem>}
+                {showTossup && (
+                    <StackItem styles={stackItemStyles}>
+                        <div ref={tossupRef}>{tossup}</div>
+                    </StackItem>
+                )}
                 {/* The separator divides the two questions, so it only belongs when both are on screen */}
                 {showTossup && showBonus && (
                     <StackItem>
