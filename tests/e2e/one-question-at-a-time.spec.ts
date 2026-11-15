@@ -9,6 +9,7 @@ const firstBonusText = "Madrid";
 
 async function turnOnOneQuestionAtATime(page: Page): Promise<void> {
     await page.getByRole("menuitem", { name: "View" }).click();
+    await page.getByRole("menuitem", { name: "Tossup and bonus" }).click();
     await page.getByRole("menuitemcheckbox", { name: "One question at a time" }).click();
 }
 

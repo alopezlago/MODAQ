@@ -67,7 +67,8 @@ test.describe("reading options", () => {
         expect(await anchorColor()).toEqual({ color: "rgb(128, 0, 0)", decoration: "none" });
 
         await page.getByRole("menuitem", { name: "View" }).click();
-        await page.getByRole("menuitemcheckbox", { name: "Pronunciation anchors" }).click();
+        await page.getByRole("menuitem", { name: "Pronunciation guides" }).click();
+        await page.getByRole("menuitemcheckbox", { name: "Color the words a guide covers" }).click();
 
         expect(await anchorColor()).toBeUndefined();
         // The guide itself still reads

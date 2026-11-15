@@ -429,6 +429,15 @@ function getOptionsSubMenuItems(appState: AppState): ICommandBarItemProps[] {
             },
         },
         {
+            // How buzzes get recorded, so it sits with the keys rather than under View
+            key: "useBuzzMenu",
+            text: "Use buzz menu instead of player pad",
+            title: "Record buzzes with the dropdown menu on the word instead of the floating player pad",
+            canCheck: true,
+            checked: appState.uiState.useBuzzMenu,
+            onClick: () => appState.uiState.toggleUseBuzzMenu(),
+        },
+        {
             key: "trackReader",
             text: "Follow reading with microphone",
             title: "Listen to the microphone and move the buzz point to where the reader is in the tossup",
@@ -523,199 +532,258 @@ function getOptionsSubMenuItems(appState: AppState): ICommandBarItemProps[] {
     return items;
 }
 
+// The View menu: reading options grouped into submenus, so the top level stays short. Choices that only mean
+// something with another setting (guide size with guides above words) sit next to it, greyed until it's on.
 function getViewSubMenuItems(appState: AppState): ICommandBarItemProps[] {
-    let items: ICommandBarItemProps[] = [
+    const uiState: UIState = appState.uiState;
+    const divider = (key: string): IContextualMenuItem => ({ key, itemType: ContextualMenuItemType.Divider });
+    const header = (key: string, text: string): IContextualMenuItem => ({
+        key,
+        text,
+        itemType: ContextualMenuItemType.Header,
+    });
+
+    const oneAtATime: boolean = uiState.oneQuestionAtATime;
+    const tossupAndBonusItems: IContextualMenuItem[] = [
         {
-            key: "showClock",
-            text: "Clock",
+            key: "tossupAndBonusTogether",
+            text: "Tossup and bonus together",
+            title: "Show the tossup with its bonus below it",
             canCheck: true,
-            checked: !appState.uiState.isClockHidden,
-            onClick: () => appState.uiState.toggleClockVisibility(),
-        },
-        {
-            key: "showEventLog",
-            text: "Event Log",
-            canCheck: true,
-            checked: !appState.uiState.isEventLogHidden,
-            onClick: () => appState.uiState.toggleEventLogVisibility(),
-        },
-        {
-            key: "showPacketName",
-            text: "Packet Name",
-            canCheck: true,
-            checked: !appState.uiState.isPacketNameHidden,
-            onClick: () => appState.uiState.togglePacketNameVisibility(),
+            checked: !oneAtATime,
+            onClick: () => {
+                if (oneAtATime) {
+                    uiState.toggleOneQuestionAtATime();
+                }
+            },
         },
         {
             key: "oneQuestionAtATime",
             text: "One question at a time",
             title: "Show only the tossup, then only its bonus if the tossup was converted. Previous and Next follow that reading order.",
             canCheck: true,
-            checked: appState.uiState.oneQuestionAtATime,
-            onClick: () => appState.uiState.toggleOneQuestionAtATime(),
+            checked: oneAtATime,
+            onClick: () => {
+                if (!oneAtATime) {
+                    uiState.toggleOneQuestionAtATime();
+                }
+            },
         },
+        divider("tossupAndBonusDivider"),
         {
             key: "showBonusAlways",
             text: "Always show bonus",
             title: "Show the bonus even when the tossup went dead",
             canCheck: true,
-            checked: !appState.uiState.hideBonusOnDeadTossup,
+            checked: !uiState.hideBonusOnDeadTossup,
             // One question at a time already decides when the bonus is on screen
-            disabled: appState.uiState.oneQuestionAtATime,
-            onClick: () => appState.uiState.toggleHideBonusOnDeadTossup(),
+            disabled: oneAtATime,
+            onClick: () => uiState.toggleHideBonusOnDeadTossup(),
         },
         {
             key: "scrollToBonusOnCorrect",
             text: "Scroll to the bonus after a correct buzz",
             title: "When a tossup is marked correct, scroll the bonus to the top of the screen",
             canCheck: true,
-            checked: appState.uiState.scrollToBonusOnCorrect,
+            checked: uiState.scrollToBonusOnCorrect,
             // One question at a time shows the bonus on its own, after Next
-            disabled: appState.uiState.oneQuestionAtATime,
-            onClick: () => appState.uiState.toggleScrollToBonusOnCorrect(),
-        },
-        {
-            key: "showPronunciationAnchors",
-            text: "Pronunciation anchors",
-            title: "Color the words a pronunciation guide is coming for maroon. Turn this off to read those words like any other word.",
-            canCheck: true,
-            checked: !appState.uiState.hidePronunciationAnchors,
-            onClick: () => appState.uiState.togglePronunciationAnchors(),
-        },
-        {
-            key: "clueLines",
-            text: "Clue lines (experimental)",
-            title: "Start every clue of a tossup on its own line, with a hanging indent",
-            canCheck: true,
-            checked: appState.uiState.clueLines,
-            onClick: () => appState.uiState.toggleClueLines(),
-        },
-        {
-            key: "clueLinesSplitSentences",
-            text: "Clue lines: split long sentences",
-            title: "Also start a new line inside a sentence where a new clue or clause begins, such as after a semicolon or before \", which\". Decided by a small model that runs on this device; both lines keep at least six words.",
-            canCheck: true,
-            checked: appState.uiState.clueLinesSplitSentences,
-            disabled: !appState.uiState.clueLines,
-            onClick: () => appState.uiState.toggleClueLinesSplitSentences(),
-        },
-        {
-            key: "pronunciationGuidesAbove",
-            text: "Pronunciation guides above words",
-            title: "Draw each tossup pronunciation guide small above the word(s) it covers, instead of after them. Uses the packet's anchors when it has them; otherwise the guide covers as many words before it as it has.",
-            canCheck: true,
-            checked: appState.uiState.pronunciationGuidesAbove,
-            onClick: () => appState.uiState.togglePronunciationGuidesAbove(),
-        },
-        {
-            key: "pronunciationGuideAboveSize",
-            text: "Pronunciation guide size",
-            title: "How big the guides above words are, compared to the question text",
-            disabled: !appState.uiState.pronunciationGuidesAbove,
-            subMenuProps: {
-                items: [0.75, 0.9, 1, 1.2].map((size) => ({
-                    key: `pronunciationGuideAboveSize_${size}`,
-                    text: `${Math.round(size * 100)}%` + (size === 0.75 ? " (default)" : ""),
-                    canCheck: true,
-                    checked: appState.uiState.pronunciationGuideAboveSize === size,
-                    onClick: () => appState.uiState.setPronunciationGuideAboveSize(size),
-                })),
-            },
-        },
-        {
-            key: "pronunciationGuidesIpa",
-            text: "Pronunciation guides in IPA (experimental)",
-            title: "Show the guides above words in the International Phonetic Alphabet, converted from the packet's respelling (MON-dree-ahn becomes ˈmɒn.driː.ɑːn). Hover a guide to see it as written. Guides that aren't plain respellings stay as written.",
-            canCheck: true,
-            checked: appState.uiState.pronunciationGuidesIpa,
-            disabled: !appState.uiState.pronunciationGuidesAbove,
-            onClick: () => appState.uiState.togglePronunciationGuidesIpa(),
-        },
-        {
-            key: "answerBreakdown",
-            text: "Answer line breakdown",
-            title: "Show each answer line as a list: the answer, then what to accept, prompt on and reject, one per line",
-            subMenuProps: {
-                items: [
-                    { mode: "off", text: "Off" },
-                    { mode: "collapsed", text: "Behind an arrow (click ▸ to open)" },
-                    { mode: "expanded", text: "Always open" },
-                ].map((option) => ({
-                    key: `answerBreakdown_${option.mode}`,
-                    text: option.text,
-                    canCheck: true,
-                    checked: appState.uiState.answerBreakdown === option.mode,
-                    onClick: () => appState.uiState.setAnswerBreakdown(option.mode as AnswerBreakdownMode),
-                })),
-            },
-        },
-        {
-            key: "useBuzzMenu",
-            text: "Use buzz menu instead of player pad",
-            title: "Record buzzes with the dropdown menu on the word instead of the floating player pad",
-            canCheck: true,
-            checked: appState.uiState.useBuzzMenu,
-            onClick: () => appState.uiState.toggleUseBuzzMenu(),
+            disabled: oneAtATime,
+            onClick: () => uiState.toggleScrollToBonusOnCorrect(),
         },
     ];
 
-    if (appState.uiState.customExportOptions?.customExportInterval != undefined) {
-        items.push({
+    const above: boolean = uiState.pronunciationGuidesAbove;
+    const pronunciationItems: IContextualMenuItem[] = [
+        {
+            key: "showPronunciationAnchors",
+            text: "Color the words a guide covers",
+            title: "Color the words a pronunciation guide is coming for maroon. Turn this off to read those words like any other word.",
+            canCheck: true,
+            checked: !uiState.hidePronunciationAnchors,
+            onClick: () => uiState.togglePronunciationAnchors(),
+        },
+        divider("pronunciationDivider1"),
+        header("pronunciationPlacementHeader", "Show guides"),
+        {
+            key: "pronunciationGuidesAfter",
+            text: "After the words",
+            canCheck: true,
+            checked: !above,
+            onClick: () => {
+                if (above) {
+                    uiState.togglePronunciationGuidesAbove();
+                }
+            },
+        },
+        {
+            key: "pronunciationGuidesAbove",
+            text: "Above the words",
+            title: "Draw each tossup pronunciation guide small above the word(s) it covers, instead of after them. Uses the packet's anchors when it has them; otherwise the guide covers as many words before it as it has.",
+            canCheck: true,
+            checked: above,
+            onClick: () => {
+                if (!above) {
+                    uiState.togglePronunciationGuidesAbove();
+                }
+            },
+        },
+        divider("pronunciationDivider2"),
+        header("pronunciationSizeHeader", "Size above words"),
+        ...[0.75, 0.9, 1, 1.2].map(
+            (size): IContextualMenuItem => ({
+                key: `pronunciationGuideAboveSize_${size}`,
+                text: `${Math.round(size * 100)}%` + (size === 0.75 ? " (default)" : ""),
+                title: "How big the guides above words are, compared to the question text",
+                canCheck: true,
+                checked: uiState.pronunciationGuideAboveSize === size,
+                disabled: !above,
+                onClick: () => uiState.setPronunciationGuideAboveSize(size),
+            })
+        ),
+        divider("pronunciationDivider3"),
+        {
+            key: "pronunciationGuidesIpa",
+            text: "Above words in IPA (experimental)",
+            title: "Show the guides above words in the International Phonetic Alphabet, converted from the packet's respelling (MON-dree-ahn becomes ˈmɒn.driː.ɑːn). Hover a guide to see it as written. Guides that aren't plain respellings stay as written.",
+            canCheck: true,
+            checked: uiState.pronunciationGuidesIpa,
+            disabled: !above,
+            onClick: () => uiState.togglePronunciationGuidesIpa(),
+        },
+    ];
+
+    // Clue lines is one choice of three here; underneath it's still two settings (on, and split long sentences),
+    // so "Off" leaves the split preference where it was for next time.
+    const setClueLines = (on: boolean, split: boolean): void => {
+        if (uiState.clueLines !== on) {
+            uiState.toggleClueLines();
+        }
+        if (on && uiState.clueLinesSplitSentences !== split) {
+            uiState.toggleClueLinesSplitSentences();
+        }
+    };
+    const experimentalItems: IContextualMenuItem[] = [
+        header("clueLinesHeader", "Clue lines"),
+        {
+            key: "clueLinesOff",
+            text: "Off",
+            canCheck: true,
+            checked: !uiState.clueLines,
+            onClick: () => setClueLines(false, uiState.clueLinesSplitSentences),
+        },
+        {
+            key: "clueLines",
+            text: "One clue per line",
+            title: "Start every clue of a tossup on its own line, with a hanging indent",
+            canCheck: true,
+            checked: uiState.clueLines && !uiState.clueLinesSplitSentences,
+            onClick: () => setClueLines(true, false),
+        },
+        {
+            key: "clueLinesSplitSentences",
+            text: "One clue per line, long sentences split",
+            title: "Also start a new line inside a sentence where a new clue or clause begins, such as after a semicolon or before \", which\". Decided by a small model that runs on this device; both lines keep at least six words.",
+            canCheck: true,
+            checked: uiState.clueLines && uiState.clueLinesSplitSentences,
+            onClick: () => setClueLines(true, true),
+        },
+        divider("experimentalDivider"),
+        header("answerBreakdownHeader", "Answer line breakdown"),
+        ...[
+            { mode: "off", text: "Off" },
+            { mode: "collapsed", text: "Behind an arrow (click ▸ to open)" },
+            { mode: "expanded", text: "Always open" },
+        ].map(
+            (option): IContextualMenuItem => ({
+                key: `answerBreakdown_${option.mode}`,
+                text: option.text,
+                title: "Show each answer line as a list: the answer, then what to accept, prompt on and reject, one per line",
+                canCheck: true,
+                checked: uiState.answerBreakdown === option.mode,
+                onClick: () => uiState.setAnswerBreakdown(option.mode as AnswerBreakdownMode),
+            })
+        ),
+    ];
+
+    // Set once per screen, so they live a level down
+    const layoutItems: IContextualMenuItem[] = [
+        {
+            key: "showClock",
+            text: "Clock",
+            canCheck: true,
+            checked: !uiState.isClockHidden,
+            onClick: () => uiState.toggleClockVisibility(),
+        },
+        {
+            key: "showEventLog",
+            text: "Event Log",
+            canCheck: true,
+            checked: !uiState.isEventLogHidden,
+            onClick: () => uiState.toggleEventLogVisibility(),
+        },
+        {
+            key: "showPacketName",
+            text: "Packet Name",
+            canCheck: true,
+            checked: !uiState.isPacketNameHidden,
+            onClick: () => uiState.togglePacketNameVisibility(),
+        },
+    ];
+    if (uiState.customExportOptions?.customExportInterval != undefined) {
+        layoutItems.push({
             key: "showExportStatus",
             text: "Export Status",
             canCheck: true,
-            checked: !appState.uiState.isCustomExportStatusHidden,
-            onClick: () => appState.uiState.toggleCustomExportStatusVisibility(),
+            checked: !uiState.isCustomExportStatusHidden,
+            onClick: () => uiState.toggleCustomExportStatusVisibility(),
         });
     }
-
-    items = items.concat([
-        {
-            key: "viewDivider1",
-            itemType: ContextualMenuItemType.Divider,
-        },
-        {
-            key: "darkMode",
-            text: "Dark Mode",
-            canCheck: true,
-            checked: appState.uiState.useDarkMode,
-            onClick: () => {
-                appState.uiState.toggleDarkMode();
-            },
-        },
+    layoutItems.push(
+        divider("layoutDivider"),
         {
             key: "showVerticalScore",
             text: "Vertical Score",
             canCheck: true,
-            checked: appState.uiState.isScoreVertical,
-            onClick: () => appState.uiState.toggleScoreVerticality(),
+            checked: uiState.isScoreVertical,
+            onClick: () => uiState.toggleScoreVerticality(),
         },
         {
             key: "highlightBonus",
             text: "Highlight Bonus",
             title: "Highlight the background of answered bonuses",
             canCheck: true,
-            checked: !appState.uiState.noBonusHighlight,
-            onClick: () => appState.uiState.toggleBonusHighlight(),
-        },
-    ]);
+            checked: !uiState.noBonusHighlight,
+            onClick: () => uiState.toggleBonusHighlight(),
+        }
+    );
 
-    items = items.concat([
+    return [
+        { key: "tossupAndBonus", text: "Tossup and bonus", subMenuProps: { items: tossupAndBonusItems } },
+        { key: "pronunciationGuides", text: "Pronunciation guides", subMenuProps: { items: pronunciationItems } },
         {
-            key: "viewDivider2",
-            itemType: ContextualMenuItemType.Divider,
+            key: "experimentalViewOptions",
+            text: "Experimental View Options",
+            subMenuProps: { items: experimentalItems },
         },
+        divider("viewDivider1"),
+        { key: "layout", text: "Layout", subMenuProps: { items: layoutItems } },
+        {
+            key: "darkMode",
+            text: "Dark Mode",
+            canCheck: true,
+            checked: uiState.useDarkMode,
+            onClick: () => uiState.toggleDarkMode(),
+        },
+        divider("viewDivider2"),
         {
             key: "scoresheet",
             text: "Scoresheet...",
             disabled: appState.activeGame.cycles.length === 0,
             onClick: () => {
-                appState.uiState.dialogState.showScoresheetDialog();
+                uiState.dialogState.showScoresheetDialog();
             },
         },
-    ]);
-
-    return items;
+    ];
 }
 
 function getPlayerManagementSubMenuItems(

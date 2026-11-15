@@ -7,10 +7,11 @@ async function setUp(page: Page, scrollToBonus: boolean): Promise<void> {
     await startGame(page);
     await page.evaluate(() => window.scrollTo(0, 0));
 
-    await page.getByRole("menuitem", { name: "View" }).click();
+    await page.getByRole("menuitem", { name: "Options" }).click();
     await page.getByRole("menuitemcheckbox", { name: "Use buzz menu instead of player pad" }).click();
     if (scrollToBonus) {
         await page.getByRole("menuitem", { name: "View" }).click();
+        await page.getByRole("menuitem", { name: "Tossup and bonus" }).click();
         await page.getByRole("menuitemcheckbox", { name: "Scroll to the bonus after a correct buzz" }).click();
     }
 

@@ -60,10 +60,15 @@ async function startGame(page: Page): Promise<void> {
     await page.getByText(TEAM_ALPHA).first().waitFor({ state: "visible" });
 }
 
-async function toggleView(page: Page, name: string): Promise<void> {
+// View > submenu > item
+async function viewItem(page: Page, submenu: string, name: string): Promise<void> {
     await page.getByRole("menuitem", { name: "View" }).click();
-    await page.getByRole("menuitemcheckbox", { name }).click();
+    await page.getByRole("menuitem", { name: submenu }).click();
+    await page.getByRole("menuitemcheckbox", { name, exact: true }).first().click();
 }
+const CLUE_LINES = ["Experimental View Options", "One clue per line, long sentences split"] as const;
+const GUIDES_ABOVE = ["Pronunciation guides", "Above the words"] as const;
+const GUIDES_IPA = ["Pronunciation guides", "Above words in IPA (experimental)"] as const;
 
 async function screenshot(page: Page, name: string): Promise<void> {
     if (screenshotDir) {
@@ -97,7 +102,7 @@ test.describe("clue lines and guides above", () => {
 
     test("clue lines start every clue on its own line", async ({ page }) => {
         await startGame(page);
-        await toggleView(page, "Clue lines (experimental)");
+        await viewItem(page, ...CLUE_LINES);
 
         const lines: string[] = await clueLines(page);
         expect(lines).toHaveLength(7);
@@ -139,7 +144,7 @@ test.describe("clue lines and guides above", () => {
 
     test("guides above sit over their words and anchors win over the word count", async ({ page }) => {
         await startGame(page);
-        await toggleView(page, "Pronunciation guides above words");
+        await viewItem(page, ...GUIDES_ABOVE);
 
         // The parenthesized guide is gone from the line...
         await expect(page.getByText("(“eev")).toHaveCount(0);
@@ -180,17 +185,15 @@ test.describe("clue lines and guides above", () => {
         await expect(page.locator(".tossup").first()).toContainText("Doesburg,");
         await screenshot(page, "2-guides-above.png");
 
-        await toggleView(page, "Clue lines (experimental)");
+        await viewItem(page, ...CLUE_LINES);
         expect(await clueLines(page)).toHaveLength(7);
         await screenshot(page, "3-clue-lines-guides-above.png");
     });
 
     test("guides above can be made bigger", async ({ page }) => {
         await startGame(page);
-        await toggleView(page, "Pronunciation guides above words");
-        await page.getByRole("menuitem", { name: "View" }).click();
-        await page.getByRole("menuitem", { name: "Pronunciation guide size" }).click();
-        await page.getByRole("menuitemcheckbox", { name: "120%" }).click();
+        await viewItem(page, ...GUIDES_ABOVE);
+        await viewItem(page, "Pronunciation guides", "120%");
 
         const sizes = await page.evaluate(() => {
             const guide = Array.from(document.querySelectorAll("[aria-hidden='true']")).find((element) =>
@@ -209,15 +212,15 @@ test.describe("clue lines and guides above", () => {
         expect(sizes.above).toBe(true);
         await screenshot(page, "4-guides-120.png");
 
-        await toggleView(page, "Clue lines (experimental)");
+        await viewItem(page, ...CLUE_LINES);
         await screenshot(page, "5-clue-lines-guides-120.png");
     });
 
     test("words under a guide can still be buzzed on", async ({ page }) => {
         await startGame(page);
-        await toggleView(page, "Clue lines (experimental)");
-        await toggleView(page, "Pronunciation guides above words");
-        await page.getByRole("menuitem", { name: "View" }).click();
+        await viewItem(page, ...CLUE_LINES);
+        await viewItem(page, ...GUIDES_ABOVE);
+        await page.getByRole("menuitem", { name: "Options" }).click();
         await page.getByRole("menuitemcheckbox", { name: "Use buzz menu instead of player pad" }).click();
 
         await page.getByText("Doesburg", { exact: true }).first().click();
@@ -238,15 +241,15 @@ test.describe("clue lines and guides above", () => {
 
         // Only offered once the guides are above the words
         await page.getByRole("menuitem", { name: "View" }).click();
-        await expect(
-            page.getByRole("menuitemcheckbox", { name: "Pronunciation guides in IPA (experimental)" })
-        ).toBeDisabled();
+        await page.getByRole("menuitem", { name: "Pronunciation guides" }).click();
+        await expect(page.getByRole("menuitemcheckbox", { name: GUIDES_IPA[1] })).toBeDisabled();
+        await page.keyboard.press("Escape");
         await page.keyboard.press("Escape");
 
-        await toggleView(page, "Pronunciation guides above words");
+        await viewItem(page, ...GUIDES_ABOVE);
         expect(await guideTexts()).toEqual(["eev san lo·RON", "TAY·oh von DOOZ·burk", "duh STYLE"]);
 
-        await toggleView(page, "Pronunciation guides in IPA (experimental)");
+        await viewItem(page, ...GUIDES_IPA);
         expect(await guideTexts()).toEqual(ipa);
         // The guide as written stays on the words' tooltip
         await expect(page.locator(".tossup span[title='TAY-oh von DOOZ-burk']")).toHaveCount(1);

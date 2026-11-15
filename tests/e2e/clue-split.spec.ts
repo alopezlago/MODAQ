@@ -49,9 +49,11 @@ async function startGame(page: Page): Promise<void> {
     await page.getByText(TEAM_ALPHA).first().waitFor({ state: "visible" });
 }
 
-async function toggleView(page: Page, name: string): Promise<void> {
+// Clue lines is a choice of three under View > Experimental View Options
+async function chooseClueLines(page: Page, name: string): Promise<void> {
     await page.getByRole("menuitem", { name: "View" }).click();
-    await page.getByRole("menuitemcheckbox", { name }).click();
+    await page.getByRole("menuitem", { name: "Experimental View Options" }).click();
+    await page.getByRole("menuitemcheckbox", { name, exact: true }).first().click();
 }
 
 // The text of each clue line, read from the page
@@ -68,15 +70,10 @@ const clueLines = (page: Page) =>
     });
 
 test.describe("clue lines split inside sentences", () => {
-    test("is on with clue lines, and can be turned off", async ({ page }) => {
+    test("splits long sentences, or keeps one line per sentence", async ({ page }) => {
         await startGame(page);
 
-        // Only offered with clue lines
-        await page.getByRole("menuitem", { name: "View" }).click();
-        await expect(page.getByRole("menuitemcheckbox", { name: "Clue lines: split long sentences" })).toBeDisabled();
-        await page.keyboard.press("Escape");
-
-        await toggleView(page, "Clue lines (experimental)");
+        await chooseClueLines(page, "One clue per line, long sentences split");
         const split: string[] = await clueLines(page);
         expect(split).toHaveLength(5);
         expect(split[0]).toMatch(/^1\. This composer's second symphony .* young orchestra;$/);
@@ -90,7 +87,10 @@ test.describe("clue lines split inside sentences", () => {
                 .screenshot({ path: path.join(screenshotDir, "6-clue-split.png") });
         }
 
-        await toggleView(page, "Clue lines: split long sentences");
+        await chooseClueLines(page, "One clue per line");
         expect(await clueLines(page)).toHaveLength(3);
+
+        await chooseClueLines(page, "Off");
+        expect(await clueLines(page)).toHaveLength(0);
     });
 });

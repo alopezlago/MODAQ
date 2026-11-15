@@ -50,8 +50,9 @@ async function startGame(page: Page): Promise<void> {
 
 async function setMode(page: Page, name: string): Promise<void> {
     await page.getByRole("menuitem", { name: "View" }).click();
-    await page.getByRole("menuitem", { name: "Answer line breakdown" }).click();
-    await page.getByRole("menuitemcheckbox", { name }).click();
+    await page.getByRole("menuitem", { name: "Experimental View Options" }).click();
+    // Last: clue lines, above it in the same submenu, has an "Off" too
+    await page.getByRole("menuitemcheckbox", { name, exact: true }).last().click();
 }
 
 // [label, items] for each row of the first breakdown on the page
