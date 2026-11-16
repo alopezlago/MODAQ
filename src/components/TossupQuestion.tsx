@@ -209,7 +209,14 @@ export const TossupQuestion = observer(function TossupQuestion(props: IQuestionP
         } else {
             const clues: IPhrase[][] = clueLinesOf(layout.units, uiState.clueLinesSplitSentences);
             questionWords = clues.map((clue, clueIndex) => (
-                <span key={`clue_${clueIndex}`} className={layoutClasses.clue}>
+                <span
+                    key={`clue_${clueIndex}`}
+                    className={
+                        clue[0]?.midSentence
+                            ? `${layoutClasses.clue} ${layoutClasses.clueInSentence}`
+                            : layoutClasses.clue
+                    }
+                >
                     {clueIndex === 0 ? tossupNumber : undefined}
                     {renderUnits(
                         clue.flatMap((phrase) => phrase.units),
@@ -390,6 +397,7 @@ const getClassNames = (): ITossupQuestionClassNames =>
 
 interface ILayoutClassNames {
     clue: string;
+    clueInSentence: string;
     guided: string;
     guidedWords: string;
     guidedWordsInLeading: string;
@@ -419,6 +427,11 @@ const getLayoutClassNames = memoizeFunction(
                     // Each word is a box of its own, so it would take the clue's negative indent too
                     "& [data-is-focusable='true']": { textIndent: "0" },
                 },
+            },
+            // A clue that carries on the sentence before it: only a sentence starts at the margin, so every line of
+            // this one sits at the indent, like a wrapped line
+            clueInSentence: {
+                textIndent: "0",
             },
             guided: {
                 whiteSpace: "nowrap",

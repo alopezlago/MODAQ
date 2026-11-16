@@ -69,6 +69,23 @@ const clueLines = (page: Page) =>
                   .map((child) => (child as HTMLElement).innerText.replace(/\s+/g, " ").trim());
     });
 
+// Where each clue line's first word starts, from the left edge of the first line's first word
+const lineStarts = (page: Page) =>
+    page.evaluate(() => {
+        const tossup = document.querySelector(".tossup") as HTMLElement;
+        const firstWord = tossup.querySelector("[data-index='0']") as HTMLElement;
+        const clueSpan = firstWord.closest("span[class*='clue']")?.parentElement;
+        const left0: number = firstWord.getBoundingClientRect().left;
+        return clueSpan == undefined
+            ? []
+            : Array.from(clueSpan.children)
+                  .filter((child) => /clue/.test(child.className))
+                  .map((child) => {
+                      const word = child.querySelector("[data-index]") as HTMLElement;
+                      return Math.round(word.getBoundingClientRect().left - left0);
+                  });
+    });
+
 test.describe("clue lines split inside sentences", () => {
     test("splits long sentences, or keeps one line per sentence", async ({ page }) => {
         await startGame(page);
@@ -80,6 +97,14 @@ test.describe("clue lines split inside sentences", () => {
         expect(split[1]).toMatch(/^his opera about a doomed sailor/);
         expect(split[2]).toBe("This philosopher quoted the jurist William Barclay,");
         expect(split[3]).toMatch(/^who argued against the Monarchomachs/);
+
+        // Only a sentence starts at the margin; a line that carries a sentence on sits at the indent
+        // (the first line's first word follows the tossup number, so line 3 is the margin)
+        const starts: number[] = await lineStarts(page);
+        const margin: number = starts[2];
+        expect(starts[4]).toBe(margin);
+        expect(starts[1]).toBeGreaterThan(margin + 5);
+        expect(starts[3]).toBe(starts[1]);
         if (screenshotDir) {
             await page
                 .locator(".tossup")

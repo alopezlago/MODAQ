@@ -254,6 +254,11 @@ describe("ClueLinesTests", () => {
             expect(clues[1]).to.match(/^who argued against the Monarchomachs/);
         });
 
+        it("Marks only the clues that carry on a sentence, which are shown indented", () => {
+            const clues = clueLinesOf(layoutOf(twoClauses).units, true);
+            expect(clues.map((clue) => clue[0].midSentence === true)).to.deep.equal([false, true, false]);
+        });
+
         it("Keeps sentences whole when turned off", () => {
             expect(splitClueTexts(twoClauses, false)).to.have.length(2);
         });
@@ -268,6 +273,16 @@ describe("ClueLinesTests", () => {
                     "required to form a lariat. For 10 points, name this process."
             );
             expect(clues.some((clue) => /^which/.test(clue))).to.be.false;
+        });
+
+        it("Splits only where the writer put a comma, semicolon or colon", () => {
+            // The model alone gives the gap before "when" 0.60; with no pause there the second line read as a
+            // sentence broken in two
+            const chromium =
+                "Heightened levels of this minority element in duplex mixtures make them susceptible to " +
+                "embrittlement around 475 degrees Celsius when this minority element undergoes spinodal decomposition " +
+                "into an enriched nanophase. For 10 points, name this transition metal.";
+            expect(splitClueTexts(chromium)).to.deep.equal(splitClueTexts(chromium, false));
         });
 
         it("Leaves every new line at least six words long", () => {
