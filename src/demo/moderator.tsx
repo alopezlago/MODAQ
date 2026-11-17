@@ -110,6 +110,11 @@ interface IReadingConfig {
     board?: IMassingerState;
     onEditPickBan?: () => void;
     round: string;
+    // What MODAQ calls the packet, and so the game's QBJ `packets` field: the
+    // name of the file it came from, which buzzpoint importers match against
+    // the set's packet files. Only when Klaxon doesn't know the file's name is
+    // it the round label ("1", "Round 1"), which matches nothing.
+    packetName: string;
     errata: IErratum[];
     tiebreakers: ITiebreakerItem[];
     gameFormat: IGameFormat | undefined;
@@ -1498,7 +1503,7 @@ function ModeratorBody(): JSX.Element {
         if (packetFile) {
             const { packet: parsed } = await readPacketFile(packetFile, setSetupMsg);
             setSetupMsg("");
-            await KlaxonApi.savePacket(code, client.token, roundLabel, parsed);
+            await KlaxonApi.savePacket(code, client.token, roundLabel, parsed, packetFile.name);
             return parsed;
         }
         // Otherwise use the packet already stored for this round.
@@ -1538,6 +1543,18 @@ function ModeratorBody(): JSX.Element {
             /* none is fine */
         }
 
+        // The round's packet file name, which Klaxon keeps for every upload
+        // (the moderator's own file included: loadPacketForStart saved it
+        // first). Asked for here, not taken from the setup screen's list, so
+        // every way into a game (start, resume, lobby, pick/ban) gets it.
+        let packetName = roundLabel;
+        try {
+            const { sources } = await KlaxonApi.listPackets(code, client.token);
+            packetName = sources?.[roundLabel] || roundLabel;
+        } catch {
+            /* the round label it is */
+        }
+
         // Teams come from Klaxon's lobby in a tournament; otherwise MODAQ's New
         // Game dialog sets them, with the roster as its player pool.
         setRound(roundLabel);
@@ -1548,6 +1565,7 @@ function ModeratorBody(): JSX.Element {
             board: massinger?.board,
             onEditPickBan: massinger?.onEdit,
             round: roundLabel,
+            packetName,
             errata,
             tiebreakers,
             gameFormat: gameFormatFor(format),
@@ -3606,7 +3624,7 @@ function Reading(props: {
         if (teams.length < 2) return undefined;
         return {
             packet: config.packet,
-            packetName: round,
+            packetName: config.packetName,
             teams,
             gameFormat: config.gameFormat,
             // The lobby makes sure every team has a player; in a tournament
@@ -3661,7 +3679,7 @@ function Reading(props: {
                             ? undefined
                             : {
                                   packet: config.packet,
-                                  packetName: round,
+                                  packetName: config.packetName,
                                   rosters: config.rosters,
                                   teams: config.teams,
                               }

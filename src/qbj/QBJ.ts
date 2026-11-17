@@ -969,13 +969,11 @@ export function toQBJ(game: GameState, packetName?: string, round?: number): IMa
     };
 
     if (packetName) {
-        const lastDotIndex: number = packetName.lastIndexOf(".");
-        if (lastDotIndex > 0) {
-            // Strip out the . to get the packet name
-            packetName = packetName.substring(0, lastDotIndex);
-        }
-
-        match.packets = packetName;
+        // The packet's file name, less its extension. Only a packet file's
+        // extension goes: a name with a dot of its own ("Packet 3 - St. Louis",
+        // "v1.2") is a name, and cutting at its last dot would leave a
+        // `packets` value that matches no packet file.
+        match.packets = packetName.replace(/\.(json|docx|doc|pdf|txt)$/i, "");
     }
 
     return match;

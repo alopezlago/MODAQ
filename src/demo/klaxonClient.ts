@@ -934,7 +934,9 @@ export const KlaxonApi = {
     getSharedGame(code: string, token: string | null): Promise<{ state: ISharedGame | null }> {
         return rest("GET", `/api/rooms/${code}/modaq-state?${q(token)}`);
     },
-    listPackets(code: string, token: string | null): Promise<{ packets: string[] }> {
+    // `sources`: each round's packet file name, where Klaxon knows it (rounds
+    // uploaded before it kept them have none; an older server sends none).
+    listPackets(code: string, token: string | null): Promise<{ packets: string[]; sources?: Record<string, string> }> {
         return rest("GET", `/api/rooms/${code}/packets?${q(token)}`);
     },
     // The endpoint returns the packet JSON; rest() parses it, so this resolves to
@@ -966,8 +968,8 @@ export const KlaxonApi = {
     requestAccess(tcode: string): Promise<{ status: string }> {
         return rest("POST", `/api/tournaments/${tcode}/access`, { sessionToken: sessionToken() });
     },
-    savePacket(code: string, token: string | null, round: string, packet: unknown): Promise<{ round: string }> {
-        return rest("POST", `/api/rooms/${code}/packets`, { token, sessionToken: sessionToken(), round, packet });
+    savePacket(code: string, token: string | null, round: string, packet: unknown, source?: string): Promise<{ round: string }> {
+        return rest("POST", `/api/rooms/${code}/packets`, { token, sessionToken: sessionToken(), round, packet, source });
     },
     saveExport(
         code: string,

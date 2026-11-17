@@ -2007,6 +2007,16 @@ describe("QBJTests", () => {
             const match: IMatch = JSON.parse(qbj);
             expect(match.packets).to.equal("Packet_17");
         });
+        it("Packet name with a dot of its own keeps it", () => {
+            const game: GameState = new GameState();
+            game.loadPacket(defaultPacket);
+            game.addNewPlayers(players);
+
+            const dotted: IMatch = JSON.parse(QBJ.toQBJString(game, "Winter 2026 - Packet 3 - St. Louis"));
+            expect(dotted.packets).to.equal("Winter 2026 - Packet 3 - St. Louis");
+            const withExtension: IMatch = JSON.parse(QBJ.toQBJString(game, "Winter v1.2 - Packet 3.json"));
+            expect(withExtension.packets).to.equal("Winter v1.2 - Packet 3");
+        });
         it("Round number in _round field", () => {
             const game: GameState = new GameState();
             game.loadPacket(defaultPacket);
