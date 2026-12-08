@@ -13,7 +13,7 @@ export const PostQuestionMetadata = observer(function PostQuestionMetadata(
         return <></>;
     }
 
-    const classNames: IPostQuestionMetadataClassNames = getClassNames(appState.uiState.questionFontSize);
+    const classNames: IPostQuestionMetadataClassNames = getClassNames(appState.uiState.displayFontSize);
     return <div className={classNames.metadata}>{`<${props.metadata}>`}</div>;
 });
 

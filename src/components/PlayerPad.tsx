@@ -65,6 +65,13 @@ export const PlayerPad = observer(function PlayerPad(props: IPlayerPadProps): JS
         return () => document.removeEventListener("mousedown", onPointerDown, true);
     }, [isOpen, appState]);
 
+    // A buzz for someone not in the game puts them in from tossup 1 unless the reader picks another, every time
+    React.useEffect(() => {
+        if (isOpen) {
+            uiState.setBuzzMenuEntryCycle(0);
+        }
+    }, [isOpen, uiState]);
+
     if (!isOpen || uiState.buzzPointPlacement == undefined) {
         return null;
     }
@@ -102,6 +109,12 @@ export const PlayerPad = observer(function PlayerPad(props: IPlayerPadProps): JS
         isIndividualGame ||
         (players.length > TossupQuestionController.maximumPlayerPadShortcuts && keys.some((key) => key == undefined));
     const buzzedInRow: IPlayerPadRow | undefined = buzzedInIndex >= 0 ? rows[buzzedInIndex] : undefined;
+    // Players who could be given the buzz but aren't in the game at this tossup (the bench, or whoever has the
+    // buzzer when MODAQ doesn't have them). Giving one of them the buzz puts them in the game.
+    const outOfGame: TossupQuestionController.IOutOfGamePlayer[] = TossupQuestionController.getOutOfGamePlayers(appState);
+    const outBuzzedIn: TossupQuestionController.IOutOfGamePlayer | undefined = outOfGame.find((p) => p.hasBuzzer);
+    const entryCycle: number = Math.min(uiState.buzzMenuState.entryCycle, uiState.cycleIndex);
+    const hintName: string | undefined = buzzedInName ?? outBuzzedIn?.name;
 
     return (
         <ThemeContext.Consumer>
@@ -122,8 +135,8 @@ export const PlayerPad = observer(function PlayerPad(props: IPlayerPadProps): JS
                                 Buzz on <strong>{word}</strong>
                             </span>
                             <span className={classes.hint}>
-                                {buzzedInName != undefined
-                                    ? `${buzzedInKeys.correct} / ${buzzedInKeys.wrong} for ${buzzedInName} · `
+                                {hintName != undefined
+                                    ? `${buzzedInKeys.correct} / ${buzzedInKeys.wrong} for ${hintName} · `
                                     : ""}← → ↑ ↓ move · Esc
                                 closes
                             </span>
@@ -137,6 +150,15 @@ export const PlayerPad = observer(function PlayerPad(props: IPlayerPadProps): JS
                                 ✕
                             </button>
                         </div>
+                        {outBuzzedIn != undefined && (
+                            <OutOfGameLine
+                                appState={appState}
+                                classes={classes}
+                                player={outBuzzedIn}
+                                entryCycle={entryCycle}
+                                buzzedInKeys={buzzedInKeys}
+                            />
+                        )}
                         {compact ? (
                             <>
                                 {buzzedInRow != undefined && (
@@ -191,6 +213,56 @@ export const PlayerPad = observer(function PlayerPad(props: IPlayerPadProps): JS
                                         </div>
                                     </div>
                                 ))}
+                            </div>
+                        )}
+                        {(outOfGame.some((p) => !p.hasBuzzer) || (outBuzzedIn != undefined && uiState.cycleIndex > 0)) && (
+                            <div className={classes.outOfGame}>
+                                <div className={classes.outHeader}>
+                                    {outOfGame.some((p) => !p.hasBuzzer) ? (
+                                        <span title="Giving one of them the buzz puts them in the game">Not in the game</span>
+                                    ) : (
+                                        <span>{outBuzzedIn?.name} goes in the game</span>
+                                    )}
+                                    {uiState.cycleIndex > 0 && (
+                                        <label className={classes.outSince}>
+                                            in from{" "}
+                                            <select
+                                                aria-label="Put them in the game from"
+                                                title="When they started playing. Nearly always tossup 1: they were there all along."
+                                                value={entryCycle}
+                                                onChange={(e) => {
+                                                    uiState.setBuzzMenuEntryCycle(Number(e.target.value));
+                                                    e.target.blur();
+                                                }}
+                                            >
+                                                {Array.from({ length: uiState.cycleIndex + 1 }, (_, i) => (
+                                                    <option key={i} value={i}>
+                                                        {i === 0
+                                                            ? "tossup 1 (the whole game)"
+                                                            : i === uiState.cycleIndex
+                                                            ? `this tossup (${i + 1})`
+                                                            : `tossup ${i + 1}`}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </label>
+                                    )}
+                                </div>
+                                <div className={classes.outGrid}>
+                                    {outOfGame
+                                        .filter((p) => !p.hasBuzzer)
+                                        .map((p) => (
+                                            <OutOfGameLine
+                                                key={`${p.teamName}_${p.name}`}
+                                                appState={appState}
+                                                classes={classes}
+                                                player={p}
+                                                entryCycle={entryCycle}
+                                                buzzedInKeys={buzzedInKeys}
+                                                showTeam={!isIndividualGame}
+                                            />
+                                        ))}
+                                </div>
                             </div>
                         )}
                     </div>
@@ -470,6 +542,52 @@ function PlayerPadLine(props: IPlayerPadSeatProps): JSX.Element {
     );
 }
 
+// Someone who isn't in the game at this tossup. ✓ and ✗ put them in (from the tossup chosen under "in from", tossup
+// 1 unless the reader picked another) and record the buzz. Whoever has the buzzer gets the C and W keys.
+function OutOfGameLine(props: {
+    appState: AppState;
+    classes: IPlayerPadClassNames;
+    player: TossupQuestionController.IOutOfGamePlayer;
+    entryCycle: number;
+    buzzedInKeys: IBuzzedInKeys;
+    showTeam?: boolean;
+}): JSX.Element {
+    const { appState, classes, player } = props;
+    const since: string = props.entryCycle === 0 ? "tossup 1" : `tossup ${props.entryCycle + 1}`;
+    const record = (isCorrect: boolean): void => {
+        TossupQuestionController.recordOutOfGameBuzz(appState, player, isCorrect, props.entryCycle);
+    };
+    const keys = (key: string): string => (player.hasBuzzer ? ` (${key})` : "");
+
+    return (
+        <div className={classes.line + (player.hasBuzzer ? ` ${classes.lineHasBuzzer}` : ` ${classes.lineOut}`)}>
+            <span className={classes.lineName} title={`${player.name} (${player.teamName})`}>
+                {player.name}
+                {props.showTeam && <span className={classes.lineTag}> {player.teamName}</span>}
+                {player.hasBuzzer && <span className={classes.lineTag}> buzzed in · not in the game</span>}
+            </span>
+            <button
+                className={`${classes.lineButton} ${classes.correctButton}`}
+                title={`Correct${keys(props.buzzedInKeys.correct)}. Puts ${player.name} in the game from ${since}.`}
+                aria-label={`${player.name}: correct, and put them in the game from ${since}`}
+                onMouseDown={preventFocus}
+                onClick={() => record(true)}
+            >
+                ✓{player.hasBuzzer && <span className={classes.shortcut}>{props.buzzedInKeys.correct}</span>}
+            </button>
+            <button
+                className={`${classes.lineButton} ${classes.wrongButton}`}
+                title={`Wrong${keys(props.buzzedInKeys.wrong)}. Puts ${player.name} in the game from ${since}.`}
+                aria-label={`${player.name}: wrong, and put them in the game from ${since}`}
+                onMouseDown={preventFocus}
+                onClick={() => record(false)}
+            >
+                ✗{player.hasBuzzer && <span className={classes.shortcut}>{props.buzzedInKeys.wrong}</span>}
+            </button>
+        </div>
+    );
+}
+
 export interface IPlayerPadProps {
     appState: AppState;
     tossup: Tossup;
@@ -536,6 +654,11 @@ interface IPlayerPadClassNames {
     lineName: string;
     lineTag: string;
     lineButton: string;
+    lineOut: string;
+    outOfGame: string;
+    outHeader: string;
+    outSince: string;
+    outGrid: string;
 }
 
 const getClassNames = memoizeFunction(
@@ -764,6 +887,38 @@ const getClassNames = memoizeFunction(
                 alignItems: "center",
                 justifyContent: "center",
                 gap: "4px",
+            },
+            lineOut: {
+                fontStyle: "italic",
+            },
+            // Under the lineup, set apart: these players aren't in the game yet
+            outOfGame: {
+                marginTop: "10px",
+                paddingTop: "8px",
+                borderTop: "1px dashed " + (theme ? theme.palette.neutralTertiaryAlt : "lightgray"),
+                minWidth: "260px",
+            },
+            outHeader: {
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "4px 12px",
+                marginBottom: "4px",
+                fontSize: "12px",
+                color: quietColor,
+            },
+            // Name and buttons kept together: a wide grid cell put the buttons far from whose they are
+            outGrid: {
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(160px, 220px))",
+                gap: "2px 14px",
+            },
+            outSince: {
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+                selectors: { select: { fontSize: "12px" } },
             },
             shortcut: {
                 display: "inline-flex",

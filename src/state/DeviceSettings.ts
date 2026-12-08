@@ -38,6 +38,11 @@ export const deviceLocalUiSettings: readonly string[] = [
     "scrollToBonusOnCorrect",
     "moderatorShortcuts",
     "answerBreakdown",
+    "prosody",
+    "prosodyColor",
+    "prosodyFont",
+    "prosodyPitch",
+    "focusScale",
     "noBonusHighlight",
     "hideBonusOnDeadTossup",
 ];

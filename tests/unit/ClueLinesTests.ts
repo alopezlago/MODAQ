@@ -69,6 +69,60 @@ describe("ClueLinesTests", () => {
                 "duh STYLE",
             ]);
         });
+        it("A one-word guide covers a whole name when its syllables do", () => {
+            const covered = (question: string): string[] =>
+                guided(layoutOf(question).units).map((unit) => wordsText(unit.words));
+            expect(
+                covered("This name was adopted by François-Noël Babeuf (“frah-swah-no-ell-bah-buff”), who led it.")
+            ).to.deep.equal(["François-Noël Babeuf"]);
+            // ...but a guide for the surname alone stays on it
+            expect(covered("A urinal by Marcel Duchamp (“doo-SHAHM”) was signed.")).to.deep.equal(["Duchamp"]);
+            expect(covered("The psychologist Wilhelm Wundt (“VOONT”) founded a lab.")).to.deep.equal(["Wundt"]);
+            // ...and never reaches past a lowercase word that isn't part of a name
+            expect(covered("He met the painter Rothko (“ROTH-koh”) once.")).to.deep.equal(["Rothko"]);
+            expect(covered("A play by Pierre de Marivaux (“pyair duh mah-ree-VOH”) opened.")).to.deep.equal([
+                "Pierre de Marivaux",
+            ]);
+        });
+
+        it("A guide that says a symbol aloud covers the symbol alone", () => {
+            const covered = (question: string): string[] =>
+                guided(layoutOf(question).units).map((unit) => wordsText(unit.words));
+            expect(covered("A tail is added to the 3’ (“three prime”) end of it.")).to.deep.equal(["3’"]);
+            expect(covered("Used ones include HindIII (“hindi three”) and others.")).to.deep.equal(["HindIII"]);
+            expect(covered("Algorithms are based on an O(N3) (“big O of N cubed”) method.")).to.deep.equal(["O(N3)"]);
+            expect(covered("Letting dx/dt (“D-X-D-T”) equal P works.")).to.deep.equal(["dx/dt"]);
+            expect(covered("The iconic Roland TR-808 (“eight oh eight”) kick drum.")).to.deep.equal(["TR-808"]);
+            // ...but an acronym can end a name, and a roman numeral is part of one
+            expect(covered("The rapper Juice WRLD (“juice world”) died.")).to.deep.equal(["Juice WRLD"]);
+            expect(covered("It was ruled by Moshoeshoe II (“MAH-shway-shway the second”) then.")).to.deep.equal([
+                "Moshoeshoe II",
+            ]);
+            // ...and a name with a capital inside isn't a symbol
+            expect(covered("He played Kareem Abdul-Jabbar (“kuh-REEM ab-DOOL-juh-BAR”) once.")).to.deep.equal([
+                "Kareem Abdul-Jabbar",
+            ]);
+        });
+
+        it("A guide never covers the power marker or starts on a small word", () => {
+            const covered = (question: string): string[] =>
+                guided(layoutOf(question).units).map((unit) => wordsText(unit.words));
+            expect(covered("The Twitter account (*) @projectexile7 (“at project exile seven”) used it.")).to.deep.equal([
+                "@projectexile7",
+            ]);
+            expect(covered("It moves the (*) Fo (“F sub O”) subunit.")).to.deep.equal(["Fo"]);
+            expect(
+                covered("A xanthene compound whose isothiocyanate (“EYE-soh-thy-uh SYE-uh-nayt”) is used.")
+            ).to.deep.equal(["isothiocyanate"]);
+            expect(covered("The Coalition-Skaikru (“sky crew”) conflicts began.")).to.deep.equal(["Coalition-Skaikru"]);
+            // ...but small words inside a name, and a title's first word, stay
+            expect(covered("A poem by Thérèse of Lisieux (“tay-REZ of leez-YUH”) is short.")).to.deep.equal([
+                "Thérèse of Lisieux",
+            ]);
+            expect(covered("He set In taberna quando sumus (“een tah-BAIR-nah KWAN-doh SOO-moose”) here.")).to.deep.equal(
+                ["In taberna quando sumus"]
+            );
+        });
 
         it("Punctuation after the guide stays with the words", () => {
             const doesburg: IGuidedUnit = guided(layoutOf(mondrian).units)[1];

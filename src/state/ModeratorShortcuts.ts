@@ -17,7 +17,8 @@ export type ShortcutAction =
     | "buzzedInCorrect"
     | "buzzedInWrong"
     | "resetBuzzer"
-    | "bonusTimer";
+    | "bonusTimer"
+    | "focusMode";
 
 export type PlayerKeyLayout = "numbers" | "rows";
 
@@ -41,6 +42,7 @@ export const shortcutActions: { action: ShortcutAction; label: string; descripti
     { action: "previous", label: "Previous", description: "Previous question" },
     { action: "resetBuzzer", label: "Reset buzzer (Klaxon)", description: "Clear the room's buzzer" },
     { action: "bonusTimer", label: "Bonus timer (Klaxon)", description: "Start the 5-second bonus timer" },
+    { action: "focusMode", label: "Focus mode", description: "Show only the question, full screen, or go back" },
 ];
 
 export const maximumSeatsPerTeam = 8;
@@ -58,6 +60,8 @@ export const defaultShortcuts: IModeratorShortcuts = {
         buzzedInWrong: "KeyW",
         resetBuzzer: "KeyR",
         bonusTimer: "KeyT",
+        // G: beside F, which the rows layout gives a player
+        focusMode: "KeyG",
     },
     playerLayout: "numbers",
     teamKeys: [],

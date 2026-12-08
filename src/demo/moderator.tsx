@@ -18,8 +18,9 @@ import { IMatch } from "../qbj/QBJ";
 import * as QBJ from "../qbj/QBJ";
 import { getReadAlongDiagnostics } from "../speech/ReadAlongDiagnostics";
 import { setPreferredVoskModelUrl } from "../speech/VoskSpeechEngine";
-import { BuzzPanel, SubmittedAnswers } from "./BuzzPanel";
+import { BuzzPanel, JoinRequests, SubmittedAnswers } from "./BuzzPanel";
 import { useProtestRequest } from "./protestRecord";
+import { useEnterPlayerRequest } from "./enterPlayer";
 import { checkMassingerPacket, IMassingerCheck, MASSINGER_TARGET, subcatOf } from "./massingerCheck";
 import { pruneOldRoundTimings, useScorecard } from "./Scorecard";
 import { MicCheck } from "./MicCheck";
@@ -96,6 +97,10 @@ export interface IGameTeam {
     players: string[];
     // On the team, not starting (can sub in).
     bench?: string[];
+    // Of the bench: connected at the roll call and sat out by the moderator.
+    // Klaxon keeps their buzzer off; the rest of the bench isn't here, and
+    // comes into the game when they connect.
+    sitOut?: string[];
 }
 
 interface IReadingConfig {
@@ -448,8 +453,10 @@ function useGameSync(
 function useBuzzedInPlayer(roomState: IPublicRoomState | undefined): { name: string; teamName: string } | undefined {
     const head = roomState?.queue?.[0];
     const member = head ? (roomState?.members ?? []).find((m) => m.id === head.playerId) : undefined;
-    const name = member?.rosterPlayer ?? "";
-    const teamName = member?.rosterTeam ?? "";
+    // The roster name when they are linked to one; otherwise the name they joined with and the team they are on.
+    // Leaving an unlinked player out here meant the reader had nobody to give the buzz to.
+    const name = (member?.rosterPlayer || member?.name || "").trim();
+    const teamName = (member?.rosterTeam || member?.effectiveTeam || member?.team || "").trim();
     return React.useMemo(() => (name === "" ? undefined : { name, teamName }), [name, teamName]);
 }
 
@@ -869,11 +876,15 @@ function KlaxonModaq(props: React.ComponentProps<typeof ModaqControl>): JSX.Elem
     const [deviceSettings, onDeviceSettingsChange] = useAccountModaqSettings();
     // Klaxon's protest panel asking MODAQ to record a protest (protestRecord.ts)
     const [protestRequest, onProtestRequestResult] = useProtestRequest();
+    // Klaxon's buzz panel putting a player the moderator just added in the game (enterPlayer.ts)
+    const [enterPlayerRequest, onEnterPlayerRequestResult] = useEnterPlayerRequest();
     return (
         <ModaqControl
             {...props}
             protestRequest={protestRequest}
             onProtestRequestResult={onProtestRequestResult}
+            enterPlayerRequest={enterPlayerRequest}
+            onEnterPlayerRequestResult={onEnterPlayerRequestResult}
             promptIfOld={false}
             darkMode={dark}
             onDarkModeChange={setDark}
@@ -1738,6 +1749,8 @@ function ModeratorBody(): JSX.Element {
             <div className="mod-center mod-setup">
                 <h1>MODAQ moderator · room {code}</h1>
                 {clientRef.current ? <DirectorMessages client={clientRef.current} /> : undefined}
+                {/* Players asking to join off the roster don't wait for the packet to be chosen */}
+                {clientRef.current ? <JoinRequests client={clientRef.current} state={roomState} /> : undefined}
 
                 {scheduledRounds.length > 0 && (
                     <>
@@ -1904,7 +1917,12 @@ function ModeratorBody(): JSX.Element {
                     if (teams.every((team) => team.players.length > 0)) {
                         clientRef.current?.massinger({
                             action: "set_modaq_teams",
-                            teams: teams.map((t) => ({ name: t.name, players: [...t.players, ...(t.bench ?? [])] })),
+                            rollCall: true,
+                            teams: teams.map((t) => ({
+                                name: t.name,
+                                players: [...t.players, ...(t.bench ?? [])],
+                                sitOut: t.sitOut ?? [],
+                            })),
                         });
                     }
                     setPickban({ ...pickban, teams, options });
@@ -2220,6 +2238,9 @@ function TeamLobby(props: {
         for (const team of initialTeams ?? []) out[normName(team.name)] = [...team.players, ...(team.bench ?? [])];
         return out;
     });
+    // Whether the player was connected when the moderator made each call: "not
+    // here" said of someone who then connects isn't a decision to sit them out.
+    const [playingAt, setPlayingAt] = React.useState<Record<string, boolean>>({});
     const [draft, setDraft] = React.useState<Record<string, string>>({});
     const addPlayer = (team: string): void => {
         const name = (draft[normName(team)] ?? "").trim();
@@ -2258,9 +2279,11 @@ function TeamLobby(props: {
         connected.filter((m) => normName(m.effectiveTeam) === normName(name));
     const unassigned = connected.filter((m) => !teamNames.some((name) => normName(name) === normName(m.effectiveTeam)));
 
-    // Each team's lineup: its roster players, then anyone on the team here who
-    // isn't on the roster. Ticked by default: whoever is connected, or (with
-    // nobody here yet) the roster's starters.
+    // Each team's lineup, as a roll call: its roster players, then anyone on
+    // the team here who isn't on the roster. Whoever is connected plays unless
+    // the moderator sits them out; whoever isn't is not here (and comes into
+    // the game when they connect) unless the moderator expects them. With
+    // nobody on the team here yet, the roster's starters are expected.
     const lineup = (team: string): ILineupRow[] => {
         const here = onTeam(team);
         const hereName = (m: IRoomMember): string => m.rosterPlayer || m.name;
@@ -2272,11 +2295,16 @@ function TeamLobby(props: {
             seen.add(key);
             const member = here.find((m) => normName(hereName(m)) === key);
             const byDefault = here.length > 0 ? member != undefined : rosterStarter;
+            const online = member != undefined;
+            const k = lineupKey(team, name);
+            const said = playing[k];
+            const holds = said === true || (said === false && (playingAt[k] == undefined || playingAt[k] === online));
             rows.push({
                 name: name.trim(),
-                online: member != undefined,
+                online,
+                devices: member?.devices ?? (online ? 1 : 0),
                 captain: member?.isCaptain === true,
-                playing: playing[lineupKey(team, name)] ?? byDefault,
+                playing: holds ? (said as boolean) : byDefault,
             });
         };
         for (const p of rosterPlayers ?? []) {
@@ -2349,6 +2377,7 @@ function TeamLobby(props: {
                 name: l.name,
                 players: l.rows.filter((r) => r.playing).map((r) => r.name),
                 bench: l.rows.filter((r) => !r.playing).map((r) => r.name),
+                sitOut: l.rows.filter((r) => !r.playing && r.online).map((r) => r.name),
             })),
             pickBan ? { firstIndex, control, timerSec } : undefined
         );
@@ -2399,18 +2428,41 @@ function TeamLobby(props: {
                                                                 type="checkbox"
                                                                 checked={r.playing}
                                                                 aria-label={`${r.name} plays`}
-                                                                onChange={(e) =>
-                                                                    setPlaying({
-                                                                        ...playing,
-                                                                        [lineupKey(l.name, r.name)]: e.target.checked,
-                                                                    })
-                                                                }
+                                                                onChange={(e) => {
+                                                                    const k = lineupKey(l.name, r.name);
+                                                                    setPlaying({ ...playing, [k]: e.target.checked });
+                                                                    setPlayingAt({ ...playingAt, [k]: r.online });
+                                                                }}
                                                             />{" "}
                                                             {r.name}
                                                         </label>
                                                         {r.captain && <span className="lobby-cap"> ★ captain</span>}
                                                         <span className={r.online ? "lobby-here" : "lobby-away"}>
-                                                            {r.online ? "here" : "not connected"}
+                                                            {r.online
+                                                                ? r.devices > 1
+                                                                    ? `here · ${r.devices} devices`
+                                                                    : "here"
+                                                                : "not connected"}
+                                                        </span>
+                                                        <span
+                                                            className={"lobby-seat" + (r.playing ? " in" : "")}
+                                                            title={
+                                                                r.online
+                                                                    ? r.playing
+                                                                        ? undefined
+                                                                        : "Buzzer off until you put them in."
+                                                                    : r.playing
+                                                                      ? "In from tossup 1."
+                                                                      : "Comes in on the tossup they connect on."
+                                                            }
+                                                        >
+                                                            {r.online
+                                                                ? r.playing
+                                                                    ? "Playing"
+                                                                    : "Sitting out"
+                                                                : r.playing
+                                                                  ? "Expected"
+                                                                  : "Not here"}
                                                         </span>
                                                     </li>
                                                 ))}
@@ -2441,7 +2493,12 @@ function TeamLobby(props: {
                             })}
                         </div>
                     )}
-                    {namesReady && <p className="hint">Unticked players start on the bench.</p>}
+                    {namesReady && (
+                        <p className="hint">
+                            Unticked players who are here sit out with their buzzer off. Those not here come in on the tossup
+                            they connect on.
+                        </p>
+                    )}
 
                     {nobodyPlaying.length > 0 && (
                         <div className="ms-warn">Tick at least one player for {nobodyPlaying.join(" and ")}.</div>
@@ -2587,6 +2644,7 @@ function TeamLobby(props: {
 interface ILineupRow {
     name: string;
     online: boolean;
+    devices: number;
     captain: boolean;
     playing: boolean;
 }

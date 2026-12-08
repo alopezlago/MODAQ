@@ -1776,6 +1776,25 @@ body {
     font-size: 0.75rem;
     white-space: nowrap;
 }
+/* What the tick means for this player: Playing / Sitting out, or for someone
+   not connected, Expected / Not here. */
+.lobby-seat {
+    min-width: 5.2em;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-align: right;
+    white-space: nowrap;
+    color: var(--m-muted-2, #888);
+}
+.lobby-seat.in {
+    color: inherit;
+}
+.klaxon-devices {
+    margin-left: 6px;
+    font-size: 0.7rem;
+    white-space: nowrap;
+    color: var(--m-muted-2, #888);
+}
 .lobby-here {
     color: var(--m-ok, #0b6a0b);
 }
@@ -4001,3 +4020,54 @@ a.kx-crumb:hover {
         grid-column: 2;
     }
 }
+
+/* --- Focus mode (View > Experimental > Focus mode) -------------------------------
+   MODAQ covers the window with the question alone (body.modaq-focus). The buzz
+   panel goes invisible with it, except what the reader must see and reach the
+   moment someone buzzes: the name card, and the controls under it. Hidden
+   parents can hold visible children, so nothing in the panel is rebuilt. */
+body.modaq-focus .mod-side {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    padding: 0;
+    border: 0;
+    overflow: visible;
+    z-index: 2100;
+    visibility: hidden;
+}
+body.modaq-focus .mod-side .klaxon-phase.buzzed,
+body.modaq-focus .mod-side .klaxon-stuck {
+    visibility: visible;
+    position: fixed;
+    top: 56px;
+    left: 0;
+    right: 0;
+    width: min(640px, 90vw);
+    margin: 0 auto;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+}
+body.modaq-focus .mod-side .kb-edge-flash {
+    visibility: visible;
+}
+body.modaq-focus .mod-side:has(.klaxon-phase.buzzed) .klaxon-controls {
+    visibility: visible;
+    position: fixed;
+    bottom: 20px;
+    left: 0;
+    right: 0;
+    width: min(640px, 90vw);
+    margin: 0 auto;
+}
+
+/* People asking to join off the roster (JoinRequests in BuzzPanel). */
+.klaxon-join-requests { margin: 8px 0; padding: 8px 10px; border: 2px solid #b7791f; border-radius: 8px; background: #fdf3e1; color: #5a3b06; }
+.klaxon-join-requests h3 { margin: 0 0 6px; font-size: 1rem; }
+.klaxon-join-requests .kjr-row + .kjr-row { margin-top: 8px; padding-top: 8px; border-top: 1px solid #e2c48c; }
+.klaxon-join-requests .kjr-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
+.klaxon-join-requests .kjr-actions input[type="text"] { width: 12em; flex: 0 0 auto; margin: 0; }
+.klaxon-join-requests .kjr-add { font-weight: 600; }
+.klaxon-join-requests .kjr-note { margin: 6px 0 0; font-size: .85rem; }
+:root[data-theme="dark"] .klaxon-join-requests { background: #3a2c12; color: #f3d9a4; border-color: #e8b04c; }

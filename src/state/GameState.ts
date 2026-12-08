@@ -63,6 +63,7 @@ export class GameState {
             addInactivePlayer: action,
             addNewPlayer: action,
             addNewPlayers: action,
+            enterPlayerFrom: action,
             clear: action,
             loadPacket: action,
             setCycles: action,
@@ -437,6 +438,102 @@ export class GameState {
 
     public addNewPlayer(player: Player): void {
         this.players.push(player);
+    }
+
+    // The tossup (cycle index) a player has been in the game since, or undefined if they aren't playing by then. Only
+    // a straightforward history has an answer: starters and players who came in once (an Enter). Someone who was
+    // substituted or left gets undefined too, so callers leave their history to the Player menu.
+    public getEntryCycle(player: IPlayer): number | undefined {
+        if (this.hasSubsOrLeaves(player)) {
+            return undefined;
+        }
+
+        const known: Player | undefined = this.findPlayer(player.name, player.teamName);
+        if (known?.isStarter) {
+            return 0;
+        }
+
+        for (let i = 0; i < this.cycles.length; i++) {
+            if ((this.cycles[i].playerJoins ?? []).some((e) => !e.isInactive && PlayerUtils.playersEqual(e.inPlayer, player))) {
+                return i;
+            }
+        }
+
+        return undefined;
+    }
+
+    // The first tossup this player buzzed on, if any. A player can't be said to have started after it.
+    public getFirstBuzzCycle(player: IPlayer): number | undefined {
+        for (let i = 0; i < this.cycles.length; i++) {
+            const cycle: Cycle = this.cycles[i];
+            if (
+                (cycle.correctBuzz != undefined && PlayerUtils.playersEqual(cycle.correctBuzz.marker.player, player)) ||
+                (cycle.wrongBuzzes ?? []).some((b) => PlayerUtils.playersEqual(b.marker.player, player))
+            ) {
+                return i;
+            }
+        }
+
+        return undefined;
+    }
+
+    public findPlayer(name: string, teamName: string): Player | undefined {
+        const exact: Player | undefined = this.players.find((p) => p.name === name && p.teamName === teamName);
+        if (exact != undefined) {
+            return exact;
+        }
+
+        // Names typed into Klaxon and names on a roster can differ in case and spacing; they are still one person
+        const norm = (s: string): string => s.trim().replace(/\s+/g, " ").toLowerCase();
+        return this.players.find((p) => norm(p.name) === norm(name) && norm(p.teamName) === norm(teamName));
+    }
+
+    // Puts a player in the game from the given tossup on, adding them to the team first if MODAQ has never heard of
+    // them (someone who joined the room late, or isn't on the roster). Anyone able to buzz has to be someone the
+    // reader can give the buzz to, and nearly always they really were playing all along, so the usual call is
+    // fromCycle 0: in from the first tossup, as if they had been in the lineup. Returns the game's player.
+    public enterPlayerFrom(name: string, teamName: string, fromCycle: number): Player {
+        let player: Player | undefined = this.findPlayer(name, teamName);
+        if (player == undefined) {
+            player = new Player(name.trim(), teamName, /* isStarter */ false);
+            this.players.push(player);
+        }
+
+        fromCycle = Math.max(0, Math.min(fromCycle, this.cycles.length - 1));
+        const firstBuzz: number | undefined = this.getFirstBuzzCycle(player);
+        if (firstBuzz != undefined) {
+            // Starting later than a tossup they buzzed on would leave that buzz with nobody to belong to
+            fromCycle = Math.min(fromCycle, firstBuzz);
+        }
+
+        if (this.hasSubsOrLeaves(player)) {
+            // A history with substitutions in it stays as the reader made it; just add the player from here on
+            this.addInactivePlayer(player, fromCycle);
+            return player;
+        }
+
+        // Only joins (if anything): replace them with the one start that was asked for
+        for (const cycle of this.cycles) {
+            for (const join of (cycle.playerJoins ?? []).filter((e) => PlayerUtils.playersEqual(e.inPlayer, player as Player))) {
+                cycle.removePlayerJoins(join);
+            }
+        }
+
+        player.setStarterStatus(fromCycle === 0);
+        if (fromCycle > 0 && this.cycles[fromCycle] != undefined) {
+            this.cycles[fromCycle].addPlayerJoins(player, /* isInactive */ false);
+        }
+
+        return player;
+    }
+
+    private hasSubsOrLeaves(player: IPlayer): boolean {
+        return this.cycles.some(
+            (cycle) =>
+                (cycle.subs ?? []).some(
+                    (e) => PlayerUtils.playersEqual(e.inPlayer, player) || PlayerUtils.playersEqual(e.outPlayer, player)
+                ) || (cycle.playerLeaves ?? []).some((e) => PlayerUtils.playersEqual(e.outPlayer, player))
+        );
     }
 
     public addNewPlayers(players: Player[]): void {

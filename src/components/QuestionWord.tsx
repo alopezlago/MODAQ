@@ -26,6 +26,7 @@ export const QuestionWord = observer(function QuestionWord(props: IQuestionWordP
                         data-pronunciation={props.word[0]?.pronunciation === true ? "true" : undefined}
                         data-is-focusable="true"
                         className={props.index != undefined ? `${classes.word} word-${props.index}` : classes.word}
+                        style={props.style}
                     >
                         <FormattedText segments={props.word} />
                     </span>
@@ -47,6 +48,8 @@ interface IQuestionWordProps {
     wrong?: boolean;
     hovered?: boolean;
     componentRef?: React.MutableRefObject<HTMLSpanElement | null>;
+    // Inline style on top of the word's own (the experimental prosody view)
+    style?: React.CSSProperties;
 }
 
 interface IQuestionWordClassNames {

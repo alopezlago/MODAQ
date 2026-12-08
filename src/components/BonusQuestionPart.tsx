@@ -15,6 +15,7 @@ import { BonusPart } from "../state/PacketState";
 import { Cycle } from "../state/Cycle";
 import { Answer } from "./Answer";
 import { FormattedText } from "./FormattedText";
+import { ProsodyBonusText } from "./ProsodyBonusText";
 import type { IFormattedText } from "../parser/IFormattedText";
 import { IGameFormat } from "../state/IGameFormat";
 import { useAppState } from "../contexts/StateContext";
@@ -83,6 +84,8 @@ export const BonusQuestionPart = observer(function BonusQuestionPart(props: IBon
         );
     }
 
+    // Read here, not inside the theme consumer below, which mobx doesn't track
+    const prosodyOn: boolean = appState.uiState.prosody !== "off";
     const bonusPartText: IFormattedText[] = React.useMemo(
         () => PacketState.getBonusWords(props.bonusPart.question, props.gameFormat),
         [props.bonusPart.question, props.gameFormat]
@@ -107,7 +110,15 @@ export const BonusQuestionPart = observer(function BonusQuestionPart(props: IBon
                             <span>
                                 [{props.bonusPart.value}
                                 {props.bonusPart.difficultyModifier}]{" "}
-                                <FormattedText segments={bonusPartText} disabled={props.disabled} />
+                                {prosodyOn ? (
+                                    <ProsodyBonusText
+                                        text={props.bonusPart.question}
+                                        gameFormat={props.gameFormat}
+                                        disabled={props.disabled}
+                                    />
+                                ) : (
+                                    <FormattedText segments={bonusPartText} disabled={props.disabled} />
+                                )}
                             </span>
                         </div>
                         <div className={classes.bonusPartAnswerSpacer}>

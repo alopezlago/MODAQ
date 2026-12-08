@@ -77,6 +77,9 @@ export const BuzzMenu = observer(function BuzzMenu(props: IBuzzMenuProps) {
     // the same tracking reason; correctBuzz/wrongBuzzes change as the reader judges.
     const cycleCorrectBuzz = props.cycle.correctBuzz;
     const cycleWrongBuzzes = props.cycle.wrongBuzzes;
+    const entryCycle: number = props.appState.uiState.buzzMenuState.entryCycle;
+    // Joining the game changes who is listed where
+    const gamePlayers: number = props.appState.activeGame.players.length;
 
     return (
         <ThemeContext.Consumer>
@@ -86,27 +89,46 @@ export const BuzzMenu = observer(function BuzzMenu(props: IBuzzMenuProps) {
                 // read through props.cycle where they are used.
                 void cycleCorrectBuzz;
                 void cycleWrongBuzzes;
+                void entryCycle;
+                void gamePlayers;
 
                 // The host's buzzer knows who is answering: offer them first, so the reader doesn't hunt through
                 // the roster for a name they already have. The regular per-team listing is untouched below, and
                 // the number-key shortcuts still belong to it.
                 const waiting: number = Math.max(0, hostQueueCount - 1);
-                if (buzzedIn != undefined) {
-                    const player = [
-                        ...props.appState.game.getActivePlayers(buzzedIn.teamName, props.appState.uiState.cycleIndex),
-                    ].find((p) => p.name === buzzedIn.name);
-                    if (player != undefined) {
+                // Whoever has the buzzer can always be given it. If they aren't in MODAQ's lineup (benched at the
+                // start, joined the room late, or not on the roster at all), picking them puts them in the game.
+                const buzzedInTeam: string | undefined =
+                    buzzedIn != undefined ? matchTeamName(teamNames, buzzedIn.teamName) : undefined;
+                if (buzzedIn != undefined && buzzedInTeam != undefined) {
+                    const game = props.appState.activeGame;
+                    const known: Player | undefined = game.findPlayer(buzzedIn.name, buzzedInTeam);
+                    const player: Player | undefined =
+                        known != undefined && game.getActivePlayers(buzzedInTeam, props.appState.uiState.cycleIndex).has(known)
+                            ? known
+                            : undefined;
+                    {
                         const items: IContextualMenuItem[] = [
-                            buildPlayerMenuItem(
-                                props,
-                                theme,
-                                player,
-                                buzzedIn.teamName,
-                                -1,
-                                undefined,
-                                "BuzzedIn_",
-                                /* emphasize */ true
-                            ),
+                            player != undefined
+                                ? buildPlayerMenuItem(
+                                      props,
+                                      theme,
+                                      player,
+                                      buzzedInTeam,
+                                      -1,
+                                      undefined,
+                                      "BuzzedIn_",
+                                      /* emphasize */ true
+                                  )
+                                : buildOutOfGameMenuItem(
+                                      props,
+                                      theme,
+                                      known?.name ?? buzzedIn.name.trim(),
+                                      buzzedInTeam,
+                                      entryCycle,
+                                      "BuzzedIn_",
+                                      /* emphasize */ true
+                                  ),
                         ];
 
                         // A withdrawn buzz is not a wrong answer: nothing is scored and the game keeps no record
@@ -119,7 +141,7 @@ export const BuzzMenu = observer(function BuzzMenu(props: IBuzzMenuProps) {
                                 title:
                                     "They took the buzz back. Nothing is scored, and the buzzer goes to the next " +
                                     "player in the queue.",
-                                data: { props, player },
+                                data: { props, player: player ?? new Player(buzzedIn.name, buzzedInTeam, false) },
                                 onClick: onWithdrawClicked,
                             });
                         }
@@ -149,6 +171,7 @@ export const BuzzMenu = observer(function BuzzMenu(props: IBuzzMenuProps) {
                         selectedPlayerIndex
                     );
                     playerOffset += subMenuItems.length;
+                    subMenuItems.push(...getBenchMenuItems(props, theme, teamName, entryCycle));
                     menuItems.push({
                         key: `${teamName}_${menuItems.length}_Section`,
                         itemType: ContextualMenuItemType.Section,
@@ -230,6 +253,115 @@ function getPlayerMenuItems(
     }
 
     return menuItems;
+}
+
+// Everyone on the team who isn't in the game at this tossup. They are listed (unnumbered, so the number keys still
+// mean the lineup) because a reader can't always tell who should be in the game, and giving one of them the buzz is
+// how they get put in.
+function getBenchMenuItems(
+    props: IBuzzMenuProps,
+    theme: Theme | undefined,
+    teamName: string,
+    entryCycle: number
+): IContextualMenuItem[] {
+    const game = props.appState.activeGame;
+    const active: Set<Player> = game.getActivePlayers(teamName, props.appState.uiState.cycleIndex);
+    return game
+        .getPlayers(teamName)
+        .filter((p) => !active.has(p) && p.name.trim() !== "")
+        .map((p) => buildOutOfGameMenuItem(props, theme, p.name, teamName, entryCycle, "Bench_"));
+}
+
+function matchTeamName(teamNames: string[], teamName: string): string | undefined {
+    const norm = (s: string): string => s.trim().replace(/\s+/g, " ").toLowerCase();
+    return teamNames.find((t) => t === teamName) ?? teamNames.find((t) => norm(t) === norm(teamName));
+}
+
+// A player who isn't in the game at this tossup. Correct / Wrong put them in first, from the tossup chosen under
+// "In the game since" (tossup 1 unless the reader picks another), so their buzz has someone to belong to and their
+// tossups heard are right.
+function buildOutOfGameMenuItem(
+    props: IBuzzMenuProps,
+    theme: Theme | undefined,
+    name: string,
+    teamName: string,
+    entryCycle: number,
+    keyPrefix: string,
+    emphasize = false
+): IContextualMenuItem {
+    const topLevelKey = `${keyPrefix}Out_${teamName}_${name}`;
+    const current: number = props.appState.uiState.cycleIndex;
+    const since: number = Math.min(entryCycle, current);
+    const data: IOutOfGameItemData = { props, name, teamName };
+
+    const sinceItem = (cycleIndex: number, text: string): IContextualMenuItem => ({
+        key: `${topLevelKey}_since_${cycleIndex}`,
+        text,
+        canCheck: true,
+        checked: since === cycleIndex,
+        data: { props, cycleIndex },
+        onClick: onEntryCycleClicked,
+    });
+
+    const sinceItems: IContextualMenuItem[] = [sinceItem(0, "Tossup 1 (the whole game)")];
+    if (current > 1) {
+        const earlier: IContextualMenuItem[] = [];
+        for (let i = 1; i < current; i++) {
+            earlier.push(sinceItem(i, `Tossup ${i + 1}`));
+        }
+        sinceItems.push({
+            key: `${topLevelKey}_since_earlier`,
+            text: since > 0 && since < current ? `Tossup ${since + 1}` : "An earlier tossup",
+            canCheck: true,
+            checked: since > 0 && since < current,
+            subMenuProps: { items: earlier },
+        });
+    }
+    if (current > 0) {
+        sinceItems.push(sinceItem(current, `This tossup (${current + 1})`));
+    }
+
+    const sinceText: string = since === 0 ? "tossup 1" : `tossup ${since + 1}`;
+    const subMenuItems: IContextualMenuItem[] = [
+        {
+            key: `${topLevelKey}_correct`,
+            text: "Correct ✓",
+            secondaryText: `in from ${sinceText}`,
+            data,
+            onClick: onOutOfGameCorrectClicked,
+        },
+        {
+            key: `${topLevelKey}_wrong`,
+            text: "Wrong ✗",
+            secondaryText: `in from ${sinceText}`,
+            data,
+            onClick: onOutOfGameWrongClicked,
+        },
+        {
+            key: `${topLevelKey}_since`,
+            itemType: ContextualMenuItemType.Section,
+            sectionProps: {
+                topDivider: true,
+                title: `${name} has been in the game since`,
+                items: sinceItems,
+            },
+        },
+    ];
+
+    return {
+        key: topLevelKey,
+        text: name,
+        secondaryText: emphasize ? "buzzed in · not in game" : "not in game",
+        title:
+            `${name} isn't in the game at this tossup. Giving them the buzz puts them in from ${sinceText}` +
+            (since === 0 ? ", as if they had started." : "."),
+        style: {
+            background: emphasize ? (theme ? theme.palette.themeLight : "rgb(192, 192, 192)") : undefined,
+            fontWeight: emphasize ? 700 : undefined,
+            fontStyle: emphasize ? undefined : "italic",
+        },
+        subMenuProps: { items: subMenuItems },
+    };
 }
 
 // One player's entry (with its Correct / Wrong / Protest submenu). `globalIndex` is the player's position across both
@@ -371,6 +503,12 @@ function onCorrectClicked(
     if (item.checked) {
         props.cycle.removeCorrectBuzz();
     } else if (item?.checked === false) {
+        recordCorrectBuzz(props, player);
+    }
+}
+
+function recordCorrectBuzz(props: IBuzzMenuProps, player: Player): void {
+    {
         // Don't include a bonus index if there should be no bonus for this correct buzz
         // TODO: This is an example of logic that should be moved out of the view layer
         const bonusIndex: number | undefined =
@@ -389,8 +527,8 @@ function onCorrectClicked(
         props.cycle.addCorrectBuzz(
             {
                 player,
-                position: item.data.props.wordIndex,
-                points: props.tossup.getPointsAtPosition(props.appState.activeGame.gameFormat, item.data.props.wordIndex),
+                position: props.wordIndex,
+                points: props.tossup.getPointsAtPosition(props.appState.activeGame.gameFormat, props.wordIndex),
             },
             props.tossupNumber - 1,
             props.appState.activeGame.gameFormat,
@@ -398,6 +536,51 @@ function onCorrectClicked(
             partsCount
         );
     }
+}
+
+function onOutOfGameCorrectClicked(
+    ev?: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>,
+    item?: IContextualMenuItem
+) {
+    const data = item?.data as IOutOfGameItemData | undefined;
+    if (data?.props == undefined) {
+        return;
+    }
+
+    recordCorrectBuzz(data.props, enterOutOfGamePlayer(data));
+}
+
+function onOutOfGameWrongClicked(
+    ev?: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>,
+    item?: IContextualMenuItem
+) {
+    const data = item?.data as IOutOfGameItemData | undefined;
+    if (data?.props == undefined) {
+        return;
+    }
+
+    recordWrongBuzz(data.props, enterOutOfGamePlayer(data), ev);
+}
+
+function enterOutOfGamePlayer(data: IOutOfGameItemData): Player {
+    const { props, name, teamName } = data;
+    const uiState = props.appState.uiState;
+    const since: number = Math.min(uiState.buzzMenuState.entryCycle, uiState.cycleIndex);
+    return props.appState.activeGame.enterPlayerFrom(name, teamName, since);
+}
+
+// Choosing when they came in doesn't give anyone the buzz, so the menu stays open for Correct / Wrong
+function onEntryCycleClicked(
+    ev?: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>,
+    item?: IContextualMenuItem
+) {
+    const data = item?.data as { props: IBuzzMenuProps; cycleIndex: number } | undefined;
+    if (data?.props == undefined) {
+        return;
+    }
+
+    ev?.preventDefault();
+    data.props.appState.uiState.setBuzzMenuEntryCycle(data.cycleIndex);
 }
 
 function onWrongClicked(
@@ -414,6 +597,16 @@ function onWrongClicked(
     if (item.checked) {
         props.cycle.removeWrongBuzz(player, props.appState.activeGame.gameFormat);
     } else if (item.checked === false) {
+        recordWrongBuzz(props, player, ev);
+    }
+}
+
+function recordWrongBuzz(
+    props: IBuzzMenuProps,
+    player: Player,
+    ev?: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>
+): void {
+    {
         const marker: IBuzzMarker = {
             isLastWord: props.isLastWord,
             player,
@@ -495,4 +688,10 @@ export interface IBuzzMenuProps {
 interface IBuzzMenuItemData {
     props: IBuzzMenuProps;
     player: Player;
+}
+
+interface IOutOfGameItemData {
+    props: IBuzzMenuProps;
+    name: string;
+    teamName: string;
 }

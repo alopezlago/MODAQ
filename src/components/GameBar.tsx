@@ -13,10 +13,12 @@ import * as ReorderTeamsDialogController from "./dialogs/ReorderTeamsDialogContr
 import * as TossupQuestionController from "./TossupQuestionController";
 import { GameState } from "../state/GameState";
 import { AnswerBreakdownMode, UIState } from "../state/UIState";
+import type { ProsodyMode } from "./Prosody";
 import { Cycle } from "../state/Cycle";
 import { Bonus, Tossup } from "../state/PacketState";
 import { Player } from "../state/TeamState";
 import { AppState } from "../state/AppState";
+import { keyLabel, resolveShortcuts } from "../state/ModeratorShortcuts";
 import { IBonusProtestEvent, ITossupAnswerEvent, ITossupProtestEvent } from "../state/Events";
 import { useAppState } from "../contexts/StateContext";
 import { StatusDisplayType } from "../state/StatusDisplayType";
@@ -688,6 +690,61 @@ function getViewSubMenuItems(appState: AppState): ICommandBarItemProps[] {
             onClick: () => setClueLines(true, true),
         },
         divider("experimentalDivider"),
+        header("prosodyHeader", "Prosody (how to say it)"),
+        ...[
+            { mode: "off", text: "Off" },
+            { mode: "subtle", text: "Subtle" },
+            { mode: "expressive", text: "Expressive" },
+        ].map(
+            (option): IContextualMenuItem => ({
+                key: `prosody_${option.mode}`,
+                text: option.text,
+                title:
+                    "Draw tossup words the way they're said, after the Kermit typeface: wider = slower (names, guided words, numbers, the end of a phrase), heavier = the words most likely to trip you up (names, foreign and technical words, numbers), higher or lower = pitch (up before a comma, down at the end of a sentence), with more room where to pause. The font stays the same.",
+                canCheck: true,
+                checked: uiState.prosody === option.mode,
+                onClick: () => uiState.setProsody(option.mode as ProsodyMode),
+            })
+        ),
+        {
+            key: "prosodyColor",
+            text: "Color",
+            title: "Color the heavy words (the ones that could trip you up) teal",
+            canCheck: true,
+            checked: uiState.prosodyColor,
+            disabled: uiState.prosody === "off",
+            onClick: () => uiState.toggleProsodyColor(),
+        },
+        {
+            key: "prosodyPitch",
+            text: "Raise and lower words (pitch)",
+            title: "Lift words before a comma and drop them at a full stop. Turn off to keep every word on the line.",
+            canCheck: true,
+            checked: uiState.prosodyPitch,
+            disabled: uiState.prosody === "off",
+            onClick: () => uiState.toggleProsodyPitch(),
+        },
+        {
+            key: "prosodyFont",
+            text: "Variable font (Roboto Flex)",
+            title: "Draw slower words wider and louder words heavier with a font built for it, instead of spacing the letters and outlining them",
+            canCheck: true,
+            checked: uiState.prosodyFont,
+            disabled: uiState.prosody === "off",
+            onClick: () => uiState.toggleProsodyFont(),
+        },
+        divider("prosodyDivider"),
+        header("focusHeader", "Focus mode"),
+        {
+            key: "focusMode",
+            text: "Full-screen question",
+            secondaryText: keyLabel(resolveShortcuts(uiState.moderatorShortcuts).actions.focusMode),
+            title: "Show only the question, large. A buzz still comes up over it; the same key, Escape or Exit brings the rest of the page back.",
+            canCheck: true,
+            checked: uiState.focusMode,
+            onClick: () => uiState.setFocusMode(!uiState.focusMode),
+        },
+        divider("focusDivider"),
         header("answerBreakdownHeader", "Answer line breakdown"),
         ...[
             { mode: "off", text: "Off" },
@@ -836,6 +893,9 @@ function getPlayerManagementSubMenuItems(
             // For active players, remove. For inactive players, join
             const isActivePlayer: boolean = activePlayers.has(player);
             let changeActivityItem: ICommandBarItemProps;
+            const sinceItem: ICommandBarItemProps | undefined = isActivePlayer
+                ? getPlayingSinceItem(appState, player)
+                : undefined;
             if (isActivePlayer) {
                 changeActivityItem = {
                     key: `leave_${teamName}_${player.name}`,
@@ -845,7 +905,7 @@ function getPlayerManagementSubMenuItems(
                     // TODO: should this be styled in a different color?
                 };
             } else {
-                changeActivityItem = {
+                changeActivityItem = getEnterItem(appState, player) ?? {
                     key: `enter_${teamName}_${player.name}`,
                     text: "Enter",
                     data: changeActivityItemData,
@@ -870,6 +930,9 @@ function getPlayerManagementSubMenuItems(
                 : isActivePlayer
                     ? [subMenuSectionItem, changeActivityItem, renameItem]
                     : [changeActivityItem, renameItem];
+            if (sinceItem != undefined) {
+                items.push(sinceItem);
+            }
 
             activePlayerMenuItems.push({
                 key: `active_${teamName}_${player.name}`,
@@ -1142,6 +1205,102 @@ function getProtestSubMenuItems(appState: AppState, game: GameState, uiState: UI
             items: [protestTossupItems, protestBonusItem, copyProtestInfoItem],
         },
     };
+}
+
+// The tossups a player can be said to have come in at: 1 through the one on screen, but not after a tossup they
+// buzzed on (that buzz would belong to nobody).
+function entryChoices(appState: AppState, player: Player): number[] {
+    const game = appState.activeGame;
+    const last: number = Math.min(appState.uiState.cycleIndex, game.cycles.length - 1);
+    const firstBuzz: number | undefined = game.getFirstBuzzCycle(player);
+    const choices: number[] = [];
+    for (let i = 0; i <= last && (firstBuzz == undefined || i <= firstBuzz); i++) {
+        choices.push(i);
+    }
+
+    return choices;
+}
+
+// Enter, for someone not in the game: from this tossup, as before, or from the start — which is what it usually
+// is, when a player who was there all along was left out of the lineup.
+function getEnterItem(appState: AppState, player: Player): ICommandBarItemProps | undefined {
+    const game = appState.activeGame;
+    const current: number = appState.uiState.cycleIndex;
+    if (current >= game.cycles.length || hasSubstitutionHistory(appState, player)) {
+        return undefined;
+    }
+
+    const enter = (cycleIndex: number): void => {
+        game.enterPlayerFrom(player.name, player.teamName, cycleIndex);
+    };
+    const choices: number[] = entryChoices(appState, player);
+    const items: ICommandBarItemProps[] = [
+        {
+            key: `enterStart_${player.teamName}_${player.name}`,
+            text: "From tossup 1 (the whole game)",
+            onClick: () => enter(0),
+        },
+    ];
+    const earlier: ICommandBarItemProps[] = choices
+        .filter((i) => i > 0 && i < current)
+        .map((i) => ({ key: `enterAt_${player.teamName}_${player.name}_${i}`, text: `Tossup ${i + 1}`, onClick: () => enter(i) }));
+    if (earlier.length > 0) {
+        items.push({
+            key: `enterEarlier_${player.teamName}_${player.name}`,
+            text: "From an earlier tossup",
+            subMenuProps: { items: earlier },
+        });
+    }
+    if (current > 0) {
+        items.push({
+            key: `enterNow_${player.teamName}_${player.name}`,
+            text: `From this tossup (${current + 1})`,
+            onClick: () => enter(current),
+        });
+    }
+
+    return {
+        key: `enter_${player.teamName}_${player.name}`,
+        text: "Enter",
+        subMenuProps: { items },
+    };
+}
+
+// For someone in the game with a simple history (started, or came in once): change when that was
+function getPlayingSinceItem(appState: AppState, player: Player): ICommandBarItemProps | undefined {
+    const game = appState.activeGame;
+    const since: number | undefined = game.getEntryCycle(player);
+    if (since == undefined) {
+        return undefined;
+    }
+
+    const items: ICommandBarItemProps[] = entryChoices(appState, player).map((i) => ({
+        key: `since_${player.teamName}_${player.name}_${i}`,
+        text: i === 0 ? "Tossup 1 (the whole game)" : `Tossup ${i + 1}`,
+        canCheck: true,
+        checked: i === since,
+        onClick: () => {
+            game.enterPlayerFrom(player.name, player.teamName, i);
+        },
+    }));
+
+    return {
+        key: `since_${player.teamName}_${player.name}`,
+        text: `In the game since tossup ${since + 1}`,
+        subMenuProps: { items },
+    };
+}
+
+function hasSubstitutionHistory(appState: AppState, player: Player): boolean {
+    return appState.activeGame.cycles.some(
+        (cycle) =>
+            (cycle.subs ?? []).some((e) => playersEqual(e.inPlayer, player) || playersEqual(e.outPlayer, player)) ||
+            (cycle.playerLeaves ?? []).some((e) => playersEqual(e.outPlayer, player))
+    );
+}
+
+function playersEqual(a: { name: string; teamName: string }, b: { name: string; teamName: string }): boolean {
+    return a.name === b.name && a.teamName === b.teamName;
 }
 
 function onPlayerEnterClick(

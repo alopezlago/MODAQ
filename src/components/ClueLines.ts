@@ -196,12 +196,21 @@ function claimWords(units: ReadingUnit[], guide: string): { words: ITossupWord[]
         };
     }
 
-    // No anchor: as many words as the guide has, not reaching back past punctuation
-    const want: number = Math.max(1, guide.split(/\s+/).length);
+    // No anchor: as many words as the guide has, not reaching back past punctuation. A guide written as one
+    // hyphenated word can still cover a whole name ("François-Noël Babeuf (“frah-swah-no-ell-bah-buff”)"), so it
+    // reaches back over more capitalized words when that matches its syllable count better. A guide that says a
+    // symbol aloud has more words than the symbol ("the 3’ (“three prime”)", "include HindIII (“hindi three”)"), so
+    // it covers the symbol alone.
+    // An acronym or a name with capitals inside it ("PrP", "HindIII", "WRLD") can be part of a longer name ("Juice
+    // WRLD (“juice world”)"), so the guide still reaches back, but only over capitalized words.
+    const last: ReadingUnit | undefined = units[units.length - 1];
+    const symbol: SymbolKind = last != undefined && last.kind === "word" ? symbolKind(last.text) : "none";
+    const want: number =
+        symbol === "spoken" ? 1 : Math.max(1, guide.split(/\s+/).length, wordsBySyllables(units, guide));
     const taken: IWordUnit[] = [];
     while (taken.length < want && units.length > 0) {
         const previous: ReadingUnit = units[units.length - 1];
-        if (previous.kind !== "word" || !previous.word.canBuzzOn) {
+        if (previous.kind !== "word" || !previous.word.canBuzzOn || previous.isPower) {
             break;
         }
 
@@ -209,10 +218,140 @@ function claimWords(units: ReadingUnit[], guide: string): { words: ITossupWord[]
             break;
         }
 
+        if (taken.length > 0 && symbol === "capitals" && !/^[^\p{L}\p{N}]*\p{Lu}/u.test(previous.text)) {
+            break;
+        }
+
         taken.unshift(units.pop() as IWordUnit);
     }
 
+    // Never start on a small word: "whose isothiocyanate (“EYE-soh-thy-uh SYE-uh-nayt”)", "The Coalition-Skaikru"
+    // (“sky crew”). Small words inside a name stay ("Thérèse of Lisieux"), and so does a capitalized one that isn't an
+    // article, which starts a title more often than not ("In taberna quando sumus", "Also sprach Zarathustra").
+    while (taken.length > 1 && isLeadingSmallWord(taken[0].text)) {
+        units.push(taken.shift() as IWordUnit);
+    }
+
     return taken.length === 0 ? undefined : { words: taken.map((unit) => unit.word), anchored: taken.map(() => true) };
+}
+
+// Lowercase words that sit inside a name: "Theo van Doesburg", "Leonardo da Vinci"
+const nameParticles: Set<string> = new Set("van von de da di du del della der den la le al ibn bin y".split(" "));
+// Capitalized, but not part of the name a guide is for: "The Wampanoag", "King Oeneus", "Mount Hiei"
+const notInName: Set<string> = new Set(
+    (
+        "the a an this these that his her its their in on at of for and but or after before when while " +
+        "king queen prince princess emperor empress pope saint st sir lord lady mount mt lake river cape fort " +
+        "president general bishop archbishop duke count tsar czar sultan shah chief"
+    ).split(" ")
+);
+
+// Words a guide's span never reaches back over: "whose isothiocyanate (“EYE-soh-thy-uh SYE-uh-nayt”)" covers one word
+const smallWords: Set<string> = new Set(
+    (
+        "the a an this these that those his her its their our my your whose which who whom what " +
+        "and or but nor of in on at to for from by with as into onto upon is are was were be been has have had " +
+        "not so than then also both each every such include includes including called named"
+    ).split(" ")
+);
+
+// Capitalized words that still can't start what a guide covers
+const leadingArticles: Set<string> = new Set("the a this these that those".split(" "));
+
+function isLeadingSmallWord(text: string): boolean {
+    const core: string = text.replace(/^[^\p{L}]+/u, "").replace(/[^\p{L}]+$/u, "");
+    const lower: string = core.toLowerCase();
+    return /^\p{Lu}/u.test(core) ? leadingArticles.has(lower) : smallWords.has(lower);
+}
+
+// Names with a capital inside them: "McNamara", "DiCaprio", "LeBron", "O’Neill"
+const namePrefix = /^(Mc|Mac|De|Di|Da|Du|La|Le|Van|Von|O['’])\p{Lu}\p{Ll}/u;
+
+export type SymbolKind = "none" | "spoken" | "capitals";
+
+/**
+ * Whether a guide says a word aloud rather than pronouncing it. "spoken": a digit (TR-808, 5:24), a slash (dx/dt),
+ * brackets or operators (O(N3), f(x)=y), an @ or a prime (D′′); the guide covers that word alone. "capitals": an
+ * acronym or a capital after the first letter (PrP, HindIII, WRLD, but not McNamara, Abdul-Jabbar or d’Arras); the
+ * guide can still cover capitalized words before it. Roman numerals are neither: "Agesilaus II (“… the second”)".
+ */
+export function symbolKind(text: string): SymbolKind {
+    const core: string = text.replace(/^["“‘(\[]+/, "").replace(/[,.;:!?"”)\]]+$/, "");
+    if (core.length === 0) {
+        return "none";
+    }
+
+    if (/[\d/@=+^_\\×]/.test(core) || /\(.*\)/.test(core) || /^\p{L}['’′″]{1,2}$/u.test(core)) {
+        return "spoken";
+    }
+
+    const word: string = core.replace(/['’]s$/, "");
+    if (/^[IVXLC]+$/.test(word)) {
+        return "none";
+    }
+
+    // A capital after a hyphen or apostrophe is a name's ("Abdul-Jabbar", "d’Arras")
+    return /^\p{L}.*?(?<![-–'’])\p{Lu}/u.test(word) && !namePrefix.test(word) ? "capitals" : "none";
+}
+
+/** A rough syllable count: groups of vowels, at least one */
+function syllablesOf(text: string): number {
+    const groups: RegExpMatchArray | null = text.toLowerCase().match(/[aeiouyàáâãäåæèéêëìíîïòóôõöøùúûüýÿœ]+/g);
+    return Math.max(1, groups?.length ?? 0);
+}
+
+/**
+ * How many of the words before a guide its syllables cover: up to four, all part of one name (capitalized, or a
+ * particle like "van" inside one, never a title or "The"), none ending in punctuation except the last. Only a clearly
+ * better match (2+ syllables closer than the last word alone) reaches further: on 975 real guides a closer match by
+ * one syllable was as often wrong ("Kurt Atterberg (“AH-ter-bare-yeh”)") as right.
+ */
+function wordsBySyllables(units: ReadingUnit[], guide: string): number {
+    const target: number = guide.split(/[\s\-·‧]+/).filter((piece) => piece.length > 0).length;
+    let best = 1;
+    let bestGap = Infinity;
+    let total = 0;
+    for (let n = 1; n <= 4 && n <= units.length; n++) {
+        const unit: ReadingUnit = units[units.length - n];
+        if (unit.kind !== "word" || !unit.word.canBuzzOn) {
+            break;
+        }
+
+        if (n > 1 && /[,.;:!?]["”’)\]]*$/.test(unit.text)) {
+            break;
+        }
+
+        const core: string = unit.text.replace(/^[^\p{L}]+/u, "").replace(/[^\p{L}]+$/u, "");
+        const lower: string = core.toLowerCase();
+        const inName: boolean = (/^\p{Lu}/u.test(core) && !notInName.has(lower)) || (n > 1 && nameParticles.has(lower));
+        // A sentence's first word is capitalized whatever it is: "Letting dx/dt (“D-X-D-T”)"
+        const index: number = units.length - n;
+        const startsSentence: boolean = index === 0 || endsSentence(units, index - 1);
+        if (n > 1 && (!inName || startsSentence)) {
+            break;
+        }
+
+        total += core.split(/[-–]/).reduce((sum, part) => sum + syllablesOf(part), 0);
+        const gap: number = Math.abs(total - target);
+        if (n === 1 ? gap < bestGap : gap <= bestGap - 2) {
+            bestGap = gap;
+            best = n;
+        }
+    }
+
+    // A name particle can't start what the guide covers
+    while (best > 1) {
+        const first: ReadingUnit = units[units.length - best];
+        const core: string = first.text.replace(/^[^\p{L}]+/u, "");
+        if (first.kind === "word" && nameParticles.has(core.toLowerCase())) {
+            best--;
+            continue;
+        }
+
+        break;
+    }
+
+    return best;
 }
 
 // ---- Phrases (the preview's rule-based splitter) ----
@@ -252,7 +391,8 @@ function isPowerUnit(unit: ReadingUnit | undefined): boolean {
     return unit != undefined && unit.kind === "word" && unit.isPower;
 }
 
-function endsSentence(units: ReadingUnit[], k: number): boolean {
+// Exported for Prosody.ts, which needs the same idea of where a sentence ends
+export function endsSentence(units: ReadingUnit[], k: number): boolean {
     const text: string = units[k].text;
     if (!/[.?!]["”’)\]]*$/.test(text)) {
         return false;

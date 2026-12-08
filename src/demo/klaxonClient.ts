@@ -41,9 +41,22 @@ export interface IRoomMember {
     // buzzer is off until a New Game brings it in (Klaxon decides).
     waiting?: boolean;
     nextTeam?: string | null;
+    // Where they stand in the game being read, in a tournament room: only
+    // "playing" (in MODAQ's lineup) has a live buzzer. "joining" is on a
+    // playing team and not in the lineup yet (the moderator page puts them in,
+    // from tossup `enterFrom`), "out" was sat out by the moderator, "unplaced"
+    // has no team in the game. Null where Klaxon doesn't hold buzzers to the
+    // lineup (other rooms, before a game, while the next one is set up).
+    seat?: "playing" | "joining" | "out" | "unplaced" | null;
+    enterFrom?: number | null;
+    // How many browsers they are connected on (one player, one buzzer).
+    devices?: number;
     // A team the player asked to move to from their page, from the next packet.
     pendingTeam?: string | null;
     isCaptain?: boolean;
+    // role "pending": asked to join a tournament room off its roster, waiting
+    // for the moderator (see JoinRequests in BuzzPanel). Since when.
+    requestedAt?: number | null;
 }
 
 export interface IRoomSettings {

@@ -577,8 +577,99 @@ export function getBuzzedInPlayerIndex(appState: AppState): number {
 }
 
 /** Records a correct (C) or wrong (W) buzz for the player who has the host's buzzer. */
+// Whoever has the host's buzzer can always be given it: someone MODAQ doesn't have in the game at this tossup (left on
+// the bench at the start, joined late, not on the roster) is put in from tossup 1 first, which is nearly always the
+// truth. The buzz menu offers a different start; so does Player > name > Enter.
 export function recordBuzzedInPlayerBuzz(appState: AppState, isCorrect: boolean): boolean {
     const index: number = getBuzzedInPlayerIndex(appState);
+    if (index >= 0) {
+        return recordPlayerPadBuzz(appState, index, isCorrect);
+    }
+
+    const out: IOutOfGamePlayer | undefined = getOutOfGamePlayers(appState).find((p) => p.hasBuzzer);
+    return out != undefined
+        ? recordOutOfGameBuzz(appState, out, isCorrect, appState.uiState.buzzMenuState.entryCycle)
+        : false;
+}
+
+/** Someone who could be given a buzz but isn't in the game at this tossup. */
+export interface IOutOfGamePlayer {
+    name: string;
+    teamName: string;
+
+    /** The host (Klaxon) says they have the buzzer */
+    hasBuzzer: boolean;
+}
+
+function normalizeName(s: string): string {
+    return s.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** The game's name for a team the host names, matched whatever the case and spacing. */
+export function resolveTeamName(appState: AppState, teamName: string): string | undefined {
+    const teamNames: string[] = appState.activeGame.teamNames;
+    return teamNames.find((t) => t === teamName) ?? teamNames.find((t) => normalizeName(t) === normalizeName(teamName));
+}
+
+/**
+ * Everyone who isn't in the game at this tossup but could be given the buzz: each team's bench, and whoever has the
+ * host's buzzer if MODAQ doesn't have them in the game (benched at the start, joined late, not on the roster).
+ * Anyone able to buzz has to be someone the reader can give the buzz to.
+ */
+export function getOutOfGamePlayers(appState: AppState): IOutOfGamePlayer[] {
+    const game = appState.activeGame;
+    const cycleIndex: number = appState.uiState.cycleIndex;
+    if (cycleIndex >= game.cycles.length) {
+        return [];
+    }
+
+    const buzzedIn: { name: string; teamName: string } | undefined = appState.uiState.buzzedInPlayer;
+    const buzzedInTeam: string | undefined =
+        buzzedIn != undefined && buzzedIn.name.trim() !== "" ? resolveTeamName(appState, buzzedIn.teamName) : undefined;
+    const isBuzzedIn = (name: string, teamName: string): boolean =>
+        buzzedIn != undefined && teamName === buzzedInTeam && normalizeName(name) === normalizeName(buzzedIn.name);
+
+    const out: IOutOfGamePlayer[] = [];
+    for (const teamName of game.teamNames) {
+        const active: Set<Player> = game.getActivePlayers(teamName, cycleIndex);
+        for (const player of game.getPlayers(teamName)) {
+            if (!active.has(player) && player.name.trim() !== "") {
+                out.push({ name: player.name, teamName, hasBuzzer: isBuzzedIn(player.name, teamName) });
+            }
+        }
+    }
+
+    if (buzzedIn != undefined && buzzedInTeam != undefined && game.findPlayer(buzzedIn.name, buzzedInTeam) == undefined) {
+        out.push({ name: buzzedIn.name.trim(), teamName: buzzedInTeam, hasBuzzer: true });
+    }
+
+    // Whoever has the buzzer first
+    return out.sort((a, b) => Number(b.hasBuzzer) - Number(a.hasBuzzer));
+}
+
+/**
+ * Puts the player in the game from the given tossup (0, the first, unless the reader chose otherwise) and records
+ * their buzz where the pad would.
+ */
+export function recordOutOfGameBuzz(
+    appState: AppState,
+    player: IOutOfGamePlayer,
+    isCorrect: boolean,
+    fromCycle: number
+): boolean {
+    const cycleIndex: number = appState.uiState.cycleIndex;
+    if (cycleIndex >= appState.activeGame.cycles.length) {
+        return false;
+    }
+
+    const entered: Player = appState.activeGame.enterPlayerFrom(
+        player.name,
+        player.teamName,
+        Math.min(fromCycle, cycleIndex)
+    );
+    const index: number = getOrderedPlayers(appState).findIndex(
+        (p) => p.name === entered.name && p.teamName === entered.teamName
+    );
     return index >= 0 ? recordPlayerPadBuzz(appState, index, isCorrect) : false;
 }
 

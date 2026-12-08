@@ -232,6 +232,40 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [appState, protestRequest?.key]);
 
+    const enterPlayerRequest: IEnterPlayerRequest | undefined = props.enterPlayerRequest;
+    const onEnterPlayerRequestResultRef = React.useRef(props.onEnterPlayerRequestResult);
+    onEnterPlayerRequestResultRef.current = props.onEnterPlayerRequestResult;
+    React.useEffect(() => {
+        if (enterPlayerRequest == undefined) {
+            return;
+        }
+
+        const game = appState.game;
+        const norm = (s: string): string => s.trim().replace(/\s+/g, " ").toLowerCase();
+        let error: string | undefined;
+        const teamName: string | undefined = game.teamNames.find((t) => norm(t) === norm(enterPlayerRequest.teamName));
+        if (!game.isLoaded || game.cycles.length === 0) {
+            error = "no_game";
+        } else if (teamName == undefined) {
+            error = "not_in_game";
+        } else {
+            const known = game.findPlayer(enterPlayerRequest.name, teamName);
+            const playing =
+                known != undefined &&
+                (game.getEntryCycle(known) != undefined ||
+                    [...game.getActivePlayers(teamName, appState.uiState.cycleIndex)].includes(known));
+            if (playing) {
+                error = "already_in";
+            } else {
+                runInAction(() => game.enterPlayerFrom(enterPlayerRequest.name, teamName, enterPlayerRequest.fromCycle));
+            }
+        }
+
+        onEnterPlayerRequestResultRef.current?.(enterPlayerRequest.key, error);
+        // Only a new request (a new key) puts anyone in
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [appState, enterPlayerRequest?.key]);
+
     const hostErrata: IErratum[] | undefined = props.errata;
     React.useEffect(() => {
         if (hostErrata == undefined) {
@@ -836,6 +870,17 @@ export interface IProtestRequest {
     reason: string;
 }
 
+/**
+ * A player the host wants in the game (Klaxon: someone the moderator just added to the roster). They go in from
+ * `fromCycle` (0: the first tossup), added to their team if MODAQ doesn't know them. `key` is new for each ask.
+ */
+export interface IEnterPlayerRequest {
+    key: string;
+    name: string;
+    teamName: string;
+    fromCycle: number;
+}
+
 export interface IModaqControlProps {
     /**
      * If `true`, applies theming to the body, so the background in dark mode will be black evne outside of MODAQ
@@ -1064,6 +1109,17 @@ export interface IModaqControlProps {
      * Whether `protestRequest` opened the dialog (`error` undefined) or why it couldn't.
      */
     onProtestRequestResult?: (key: string, error?: string) => void;
+
+    /**
+     * Puts a player in the game (see IEnterPlayerRequest). Nothing changes for a player already playing.
+     */
+    enterPlayerRequest?: IEnterPlayerRequest;
+
+    /**
+     * Whether `enterPlayerRequest` put the player in (`error` undefined) or why not: no_game, not_in_game (their
+     * team isn't in this game) or already_in.
+     */
+    onEnterPlayerRequestResult?: (key: string, error?: string) => void;
 
     /**
      * Dark mode, for a host with a theme of its own to keep MODAQ in step with. Applied whenever it changes; MODAQ's
@@ -1574,6 +1630,11 @@ function shortcutHandler(event: KeyboardEvent, appState: AppState): void {
                 break;
             case actions.previous:
                 CycleChooserController.previous(appState);
+                break;
+            case actions.focusMode:
+                if (appState.activeGame.isLoaded) {
+                    appState.uiState.setFocusMode(!appState.uiState.focusMode);
+                }
                 break;
             default:
                 handled = false;

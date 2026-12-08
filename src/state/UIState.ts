@@ -1,5 +1,6 @@
 import { assertNever } from "@fluentui/react";
 import { makeAutoObservable } from "mobx";
+import type { ProsodyMode } from "../components/Prosody";
 import { ignore } from "mobx-sync";
 
 import * as GameFormats from "./GameFormats";
@@ -190,6 +191,32 @@ export class UIState {
     // toggle that starts closed, or always open
     public answerBreakdown: AnswerBreakdownMode;
 
+    // Experimental: tossup words drawn the way they're said (Kermit-style prosody: wider = slower, heavier = louder,
+    // higher or lower = pitch), subtly or expressively. Off by default.
+    public prosody: ProsodyMode;
+
+    // With prosody on: color the cues (emphasis, care, quiet words) and mark pauses with "/" and "//". On by default.
+    public prosodyColor: boolean;
+
+    // With prosody on: draw width and weight with a variable font (Roboto Flex, loaded by the host page) instead of
+    // letter-spacing and an outline on the question font. On by default; without the font the question font shows.
+    public prosodyFont: boolean;
+
+    // With prosody on: raise words before a comma and lower them at a stop. On by default.
+    public prosodyPitch: boolean;
+
+    // Experimental: the question alone, full screen and large, until the reader exits (Escape). Only for this visit:
+    // it isn't remembered, so a reload never leaves someone in a view they didn't ask for.
+    public focusMode: boolean;
+
+    // The most times larger the question is drawn in focus mode (device-local); it's drawn smaller when that wouldn't
+    // fit the window, so the tossup never scrolls
+    public focusScale: number;
+
+    // How many times larger the question is drawn in focus mode so that it fits (set by the focus view as it
+    // measures; undefined until then)
+    public focusFit: number | undefined;
+
     // When true, the reader sees one question at a time -- the tossup, then its bonus only if the tossup was
     // converted -- instead of the tossup and bonus together. Previous/Next walk that reading order.
     public oneQuestionAtATime: boolean;
@@ -308,6 +335,7 @@ export class UIState {
             clearSelectedWordOnClose: true,
             visible: false,
             selectedPlayerIndex: undefined,
+            entryCycle: 0,
         };
         this.showReaderPositionWhileReading = false;
         this.instantReaderHighlight = false;
@@ -323,6 +351,13 @@ export class UIState {
         this.scrollToBonusOnCorrect = false;
         this.moderatorShortcuts = resolveShortcuts(undefined);
         this.answerBreakdown = "off";
+        this.prosody = "off";
+        this.prosodyColor = true;
+        this.prosodyFont = true;
+        this.prosodyPitch = true;
+        this.focusMode = false;
+        this.focusScale = 3.5;
+        this.focusFit = undefined;
         this.oneQuestionAtATime = false;
         this.showingBonus = false;
         this.readerFollowerEngine = undefined;
@@ -985,6 +1020,45 @@ export class UIState {
         this.pronunciationGuidesIpa = !this.pronunciationGuidesIpa;
     }
 
+    public toggleProsodyColor(): void {
+        this.prosodyColor = !this.prosodyColor;
+    }
+
+    public setFocusMode(on: boolean): void {
+        this.focusMode = on;
+    }
+
+    public setFocusScale(scale: number): void {
+        // A bad stored value shouldn't make the question vanish or fill ten screens
+        this.focusScale = Number.isFinite(scale) ? Math.max(1, Math.min(4, Math.round(scale * 10) / 10)) : 3.5;
+    }
+
+    public setFocusFit(fit: number | undefined): void {
+        this.focusFit = fit;
+    }
+
+    /** The question font size as drawn: larger in focus mode, as large as fits up to the chosen size */
+    public get displayFontSize(): number {
+        if (!this.focusMode) {
+            return this.questionFontSize;
+        }
+
+        const scale: number = Math.min(this.focusScale, this.focusFit ?? this.focusScale);
+        return Math.round(this.questionFontSize * Math.max(1, scale) * 10) / 10;
+    }
+
+    public toggleProsodyPitch(): void {
+        this.prosodyPitch = !this.prosodyPitch;
+    }
+
+    public toggleProsodyFont(): void {
+        this.prosodyFont = !this.prosodyFont;
+    }
+
+    public setProsody(mode: ProsodyMode): void {
+        this.prosody = mode === "subtle" || mode === "expressive" ? mode : "off";
+    }
+
     public setAnswerBreakdown(mode: AnswerBreakdownMode): void {
         this.answerBreakdown = mode === "collapsed" || mode === "expanded" ? mode : "off";
     }
@@ -1091,6 +1165,10 @@ export class UIState {
         this.buzzMenuState.selectedPlayerIndex = index;
     }
 
+    public setBuzzMenuEntryCycle(cycleIndex: number): void {
+        this.buzzMenuState.entryCycle = cycleIndex;
+    }
+
     public resetCustomExport(): void {
         this.customExportOptions = undefined;
     }
@@ -1158,6 +1236,7 @@ export class UIState {
         this.buzzPointPlacement = undefined;
         this.buzzMenuState.visible = true;
         this.buzzMenuState.clearSelectedWordOnClose = clearSelectedWordOnClose;
+        this.buzzMenuState.entryCycle = 0;
         this.buzzMenuState.selectedPlayerIndex = undefined;
     }
 

@@ -2,6 +2,7 @@ import * as React from "react";
 import { chordOf, keyLabel, resolveShortcuts } from "../state/ModeratorShortcuts";
 import { loadDeviceSettings } from "../state/DeviceSettings";
 import { requestProtestRecord } from "./protestRecord";
+import { requestEnterPlayer } from "./enterPlayer";
 import {
     KlaxonApi,
     IBuzzQueueEntry,
@@ -1738,6 +1739,7 @@ export function BuzzPanel(props: {
             </h2>
 
             {stuckBanner}
+            <JoinRequests client={client} state={state} />
             {phaseBar}
             {edgeFlash}
             {timerDisplay}
@@ -1819,6 +1821,35 @@ export function BuzzPanel(props: {
                                     <span className="kp-label">{label}</span>
                                     {linkPicker(player, player.id)}
                                     {!player.connected && <span className="klaxon-offline">OFFLINE</span>}
+                                    {player.connected && (player.devices ?? 0) > 1 && (
+                                        <span
+                                            className="klaxon-devices"
+                                            title="One player, one buzzer."
+                                        >
+                                            {player.devices} devices
+                                        </span>
+                                    )}
+                                    {player.connected && player.seat === "joining" && (
+                                        <span className="klaxon-waiting" title="Buzzer off until MODAQ has them.">
+                                            JOINING
+                                        </span>
+                                    )}
+                                    {player.seat === "out" && (
+                                        <span
+                                            className="klaxon-waiting"
+                                            title={`Buzzer off. Put them in under Player → ${player.rosterPlayer ?? player.name}.`}
+                                        >
+                                            SITTING OUT
+                                        </span>
+                                    )}
+                                    {player.connected && player.seat === "unplaced" && (
+                                        <span
+                                            className="klaxon-waiting"
+                                            title="Buzzer off. Put them on a team."
+                                        >
+                                            NO TEAM
+                                        </span>
+                                    )}
                                     {player.connected && player.waiting && (
                                         <span
                                             className="klaxon-waiting"
@@ -1860,6 +1891,164 @@ export function BuzzPanel(props: {
                 wanted: it is for working out what happened, not for reading. */}
             <RecentBuzzes events={recent} onUndo={undoClear} />
             {hints}
+        </div>
+    );
+}
+
+/**
+ * People asking to join a tournament room under a name its roster doesn't have. Nobody plays off the roster, so the
+ * moderator answers each: add them (Klaxon puts them on the tournament roster, and here they go in the game from
+ * tossup 1, since they were nearly always playing all along), say which roster player they really are, or turn them
+ * away. The same list is on Klaxon's reader view and scoresheet (join-requests.js).
+ */
+const seatKey = (team: string, name: string): string => `${team.trim().toLowerCase()}\u0000${name.trim().toLowerCase()}`;
+
+export function JoinRequests(props: { client: KlaxonClient; state: IPublicRoomState | undefined }): JSX.Element | null {
+    const { client, state } = props;
+    const pending = (state?.members ?? []).filter((m) => m.role === "pending");
+    const [names, setNames] = React.useState<Record<string, string>>({});
+    const [notes, setNotes] = React.useState<string[]>([]);
+    // What happened, for a little while
+    const note = (text: string): void => {
+        setNotes((n) => [...n.slice(-2), text]);
+        setTimeout(() => setNotes((n) => n.filter((x) => x !== text)), 20000);
+    };
+
+    const approve = async (m: IRoomMember, name: string): Promise<void> => {
+        const team = m.team ?? "";
+        // (So the watch below doesn't also put them in while this does.)
+        asked.current[seatKey(team, name)] = { at: Date.now(), tries: 1 };
+        const r = (await client.massinger({ action: "approve_join", playerId: m.id, name, team })) as {
+            ok?: boolean;
+            error?: string;
+            team?: string;
+            player?: string;
+            playing?: boolean;
+        };
+        if (!r?.ok || r.player == undefined || r.team == undefined) {
+            note(r?.error === "no_request" ? `${m.name}: already answered.` : `Couldn't add ${m.name} (${r?.error ?? "no answer"}).`);
+            return;
+        }
+        if ((r as { added?: boolean }).added === false && (state?.members ?? []).some((x) => x.role === "player" && x.rosterTeam === r.team && x.rosterPlayer === r.player)) {
+            note(`${m.name} is ${r.player} on another device.`);
+            return;
+        }
+        if (!r.playing) {
+            note(`${r.player} is on ${r.team}'s roster.`);
+            return;
+        }
+        // In from the tossup they turned up on (Klaxon noted it when they asked)
+        const from = Math.max(1, m.enterFrom ?? 1);
+        asked.current[seatKey(r.team, r.player)] = { at: Date.now(), tries: 1 };
+        const error = await requestEnterPlayer({ name: r.player, teamName: r.team, fromCycle: from - 1 });
+        note(
+            error == undefined
+                ? `${r.player} is in the game from tossup ${from}. Change it under Player → ${r.player}.`
+                : error === "already_in"
+                  ? `${r.player} is linked; already in the game.`
+                  : `${r.player} is on ${r.team}'s roster and will be in the next game's lineup.`
+        );
+    };
+    // Players Klaxon has on a playing team whom MODAQ's lineup doesn't have yet (someone who connected after the
+    // game started): put them in, from the tossup they arrived on. Their buzzer stays off until MODAQ has them, so
+    // nobody can buzz without being in the game. Asked again if it didn't take (no game on this page yet), a few
+    // times at most.
+    const asked = React.useRef<Record<string, { at: number; tries: number }>>({});
+    const [tick, setTick] = React.useState(0);
+    const joining = (state?.members ?? []).filter(
+        (m) => m.role === "player" && m.connected && m.seat === "joining" && !!m.rosterPlayer && !!m.rosterTeam
+    );
+    const joiningKey = joining.map((m) => `${m.id}:${m.enterFrom ?? 1}`).join("|");
+    React.useEffect(() => {
+        if (joining.length === 0) {
+            return;
+        }
+        const now = Date.now();
+        for (const m of joining) {
+            const name = m.rosterPlayer as string;
+            const team = m.rosterTeam as string;
+            const key = seatKey(team, name);
+            const last = asked.current[key];
+            if (last != undefined && (now - last.at < 4000 || last.tries >= 5)) {
+                continue;
+            }
+            asked.current[key] = { at: now, tries: (last?.tries ?? 0) + 1 };
+            const from = Math.max(1, m.enterFrom ?? 1);
+            requestEnterPlayer({ name, teamName: team, fromCycle: from - 1 }).then((error) => {
+                if (error == undefined) {
+                    note(`${name} is in the game from tossup ${from}. Change it under Player → ${name}.`);
+                }
+            });
+        }
+        if (joining.every((m) => (asked.current[seatKey(m.rosterTeam as string, m.rosterPlayer as string)]?.tries ?? 0) >= 5)) {
+            return;
+        }
+        const timer = setTimeout(() => setTick((x) => x + 1), 4500);
+        return () => clearTimeout(timer);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [joiningKey, tick]);
+
+    const deny = async (m: IRoomMember): Promise<void> => {
+        const r = await client.massinger({ action: "deny_join", playerId: m.id });
+        note(r?.ok ? `Turned ${m.name} away.` : `Couldn't turn ${m.name} away (${r?.error ?? "no answer"}).`);
+    };
+
+    if (pending.length === 0 && notes.length === 0) {
+        return null;
+    }
+
+    return (
+        <div className="klaxon-join-requests" aria-live="polite">
+            {pending.length > 0 && <h3>{pending.length === 1 ? "Asking to join" : `Asking to join (${pending.length})`}</h3>}
+            {pending.map((m) => {
+                const team = m.team ?? "";
+                const taken = new Set(
+                    (state?.members ?? []).filter((x) => x.role === "player" && x.rosterTeam === team).map((x) => x.rosterPlayer)
+                );
+                // Someone already here can be picked too: this is then another device of theirs
+                const roster = (state?.roster?.teams ?? []).find((t) => t.name === team)?.players ?? [];
+                const name = names[m.id] ?? m.name;
+                return (
+                    <div key={m.id} className="kjr-row">
+                        <div>
+                            <strong>{m.name}</strong>
+                            {team ? ` · ${team}` : ""} · not on the roster
+                        </div>
+                        <div className="kjr-actions">
+                            <input
+                                type="text"
+                                value={name}
+                                maxLength={60}
+                                aria-label={`Name to add ${m.name} as`}
+                                onChange={(e) => setNames((n) => ({ ...n, [m.id]: e.target.value }))}
+                            />
+                            <button className="kjr-add" onClick={() => void approve(m, name.trim() || m.name)}>
+                                Add to {team || "their team"}
+                            </button>
+                            {roster.length > 0 && (
+                                <select
+                                    value=""
+                                    aria-label={`${m.name} is really…`}
+                                    onChange={(e) => e.target.value && void approve(m, e.target.value)}
+                                >
+                                    <option value="">or they are…</option>
+                                    {roster.map((p) => (
+                                        <option key={p} value={p}>
+                                            {taken.has(p) ? `${p}, already here` : p}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
+                            <button onClick={() => void deny(m)}>Turn away</button>
+                        </div>
+                    </div>
+                );
+            })}
+            {notes.map((n, i) => (
+                <p key={i} className="kjr-note">
+                    {n}
+                </p>
+            ))}
         </div>
     );
 }

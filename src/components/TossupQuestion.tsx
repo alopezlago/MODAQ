@@ -35,6 +35,16 @@ import {
     ReadingUnit,
 } from "./ClueLines";
 import { respellingToIpa } from "./RespellingToIpa";
+import {
+    IProsodyColors,
+    IProsodyScale,
+    IProsodyStyle,
+    IWordProsody,
+    prosodyColors,
+    prosodyOf,
+    prosodyScale,
+    prosodyStyle,
+} from "./Prosody";
 
 export const TossupQuestion = observer(function TossupQuestion(props: IQuestionProps): JSX.Element {
     const classes: ITossupQuestionClassNames = getClassNames();
@@ -102,6 +112,34 @@ export const TossupQuestion = observer(function TossupQuestion(props: IQuestionP
 
     const words: ITossupWord[] = props.tossup.getWords(props.appState.activeGame.gameFormat);
 
+    // Experimental: each word drawn the way it's said (see Prosody.ts). getWords makes new word objects on every
+    // call, so the layout is worked out from these ones, each render; it's a pass over a few hundred words.
+    const scale: IProsodyScale | undefined = prosodyScale(props.appState.uiState.prosody);
+    const prosody: Map<ITossupWord, IWordProsody> | undefined =
+        scale != undefined
+            ? prosodyOf(
+                  buildReadingLayout(words, gameFormat.powers.map((power) => power.marker))
+              )
+            : undefined;
+    // Colors, unless turned off
+    const colors: IProsodyColors | undefined =
+        prosody != undefined && props.appState.uiState.prosodyColor
+            ? prosodyColors(props.appState.uiState.useDarkMode)
+            : undefined;
+
+    // The variable font that carries width and grade, when prosody is on and it's chosen
+    const useFlex: boolean = prosody != undefined && props.appState.uiState.prosodyFont;
+
+    // With prosody on, bold means loud, so the packet's power bold isn't drawn. Only the words that are read: the (*)
+    // and the end marker stay as they are.
+    const unbold = (segments: IFormattedText[]): IFormattedText[] =>
+        segments.map((segment) => (segment.bolded ? { ...segment, bolded: false } : segment));
+
+    // The question and its answer line share the variable font
+    const flexFont: React.CSSProperties | undefined = useFlex
+        ? { fontFamily: `"Prosody Flex", ${props.appState.uiState.fontFamily}` }
+        : undefined;
+
     const wordKey = (word: ITossupWord): string =>
         word.canBuzzOn ? `qw_${word.wordIndex}` : `nqw_${word.nonWordIndex}`;
     const renderWord = (word: ITossupWord, trailingSpace = true): JSX.Element => (
@@ -112,7 +150,18 @@ export const TossupQuestion = observer(function TossupQuestion(props: IQuestionP
             isLastWord={word.canBuzzOn && word.isLastWord}
             selectedWordRef={selectedWordRef}
             trailingSpace={trailingSpace}
-            word={word.word}
+            prosodyStyle={
+                prosody != undefined
+                    ? prosodyStyle(
+                          prosody.get(word),
+                          scale,
+                          colors,
+                          useFlex,
+                          props.appState.uiState.prosodyPitch
+                      )
+                    : undefined
+            }
+            word={prosody?.has(word) ? unbold(word.word) : word.word}
             wrongBuzzIndexes={wrongBuzzIndexes}
             {...props}
         />
@@ -123,6 +172,10 @@ export const TossupQuestion = observer(function TossupQuestion(props: IQuestionP
     let questionWords: React.ReactNode[];
     // Extra class for the question text: the paragraph view with guides above spaces its lines out
     let questionTextLayoutClass: string | undefined;
+    const prosodyLines: string | undefined =
+        props.appState.uiState.prosody === "expressive" && props.appState.uiState.prosodyPitch
+            ? getProsodyClassNames().roomyLines
+            : undefined;
     if (!uiState.clueLines && !uiState.pronunciationGuidesAbove) {
         questionWords = [tossupNumber, ...words.map((word) => renderWord(word))];
     } else {
@@ -264,11 +317,10 @@ export const TossupQuestion = observer(function TossupQuestion(props: IQuestionP
             <div ref={tossupTextRef}>
                 <FocusZone
                     as="div"
-                    className={
-                        questionTextLayoutClass != undefined
-                            ? `${classes.tossupQuestionText} ${questionTextLayoutClass}`
-                            : classes.tossupQuestionText
-                    }
+                    className={[classes.tossupQuestionText, questionTextLayoutClass ?? prosodyLines]
+                        .filter((name) => name != undefined)
+                        .join(" ")}
+                    style={flexFont}
                     shouldRaiseClicks={true}
                     direction={FocusZoneDirection.bidirectional}
                     onClick={selectWordFromClickHandler}
@@ -278,7 +330,7 @@ export const TossupQuestion = observer(function TossupQuestion(props: IQuestionP
                 </FocusZone>
                 {belowTossup}
                 {/* The player pad keeps clear of this (see PlayerPadPlacement) */}
-                <div data-tossup-answer="true">
+                <div data-tossup-answer="true" style={flexFont}>
                     <Answer text={props.tossup.answer} />
                     <PostQuestionMetadata metadata={props.tossup.metadata} />
                 </div>
@@ -338,6 +390,7 @@ const QuestionWordWrapper = observer(function QuestionWordWrapper(props: IQuesti
                 correct={props.index === props.correctBuzzIndex}
                 wrong={props.wrongBuzzIndexes.findIndex((position) => position === props.index) >= 0}
                 componentRef={selected ? props.selectedWordRef : undefined}
+                style={props.prosodyStyle}
             />
             {buzzMenu}
             {props.trailingSpace === false ? undefined : <>&nbsp;</>}
@@ -366,6 +419,8 @@ interface IQuestionWordWrapperProps {
     // The non-breaking space after the word. Off where something else follows it directly (a guide's punctuation)
     // or where a normal space should let the line break (between phrases in clue lines).
     trailingSpace?: boolean;
+    // Experimental prosody: how the word is drawn to show how it's said
+    prosodyStyle?: IProsodyStyle;
     word: IFormattedText[];
     wrongBuzzIndexes: number[];
 }
@@ -394,6 +449,16 @@ const getClassNames = (): ITossupQuestionClassNames =>
             alignItems: "center",
         },
     });
+
+// Expressive prosody raises and lowers words by a fifth of a line; a little more leading keeps them clear of the
+// lines above and below. The paragraph view with guides above already has more.
+const getProsodyClassNames = memoizeFunction(() =>
+    mergeStyleSets({
+        roomyLines: {
+            lineHeight: "1.6",
+        },
+    })
+);
 
 interface ILayoutClassNames {
     clue: string;
@@ -446,7 +511,7 @@ const getLayoutClassNames = memoizeFunction(
                 textAlign: "center",
                 lineHeight: "normal",
                 borderBottom: `2px solid ${guideColor}`,
-                paddingTop: `calc(${guideScale} * 1.1em + 0.1em)`,
+                paddingTop: `calc(${guideScale} * 1.1em + 0.35em)`,
             },
             // Paragraph view: the box is just the words' height, so the guide can sit right above the letters
             guidedWordsInLeading: {
@@ -460,8 +525,8 @@ const getLayoutClassNames = memoizeFunction(
             // Every line is spaced out the same, whether or not it has a guide, so the text doesn't jump. Words keep
             // their normal height, so a selected or hovered word isn't highlighted the whole height of the line.
             spacedParagraph: {
-                // 2.1 with the default 75% guides; bigger guides need more room between lines
-                lineHeight: `${1.35 + guideScale}`,
+                // 2.4 with the default 75% guides; bigger guides need more room between lines
+                lineHeight: `${1.65 + guideScale}`,
                 selectors: {
                     "& [data-is-focusable='true']": { lineHeight: "normal" },
                 },
@@ -479,6 +544,8 @@ const getLayoutClassNames = memoizeFunction(
                 lineHeight: "1",
                 fontWeight: 500,
                 letterSpacing: "0.01em",
+                // The words of a guide ("YO·seff yo·AH·heem") stand clear of each other
+                wordSpacing: "0.4em",
                 color: guideColor,
                 pointerEvents: "none",
                 userSelect: "none",
@@ -506,6 +573,7 @@ const getLayoutClassNames = memoizeFunction(
                 fontSize: `${guideScale}em`,
                 fontWeight: 500,
                 letterSpacing: "0.01em",
+                wordSpacing: "0.4em",
                 // A little past the guide on each side, so its ends don't touch the next word
                 padding: "0 0.25em",
             },

@@ -531,6 +531,41 @@ describe("TossupQuestionControllerTests", () => {
             appState.uiState.setBuzzedInPlayer({ name: "Nobody", teamName: "Nobody" });
             expect(TossupQuestionController.recordBuzzedInPlayerBuzz(appState, true)).to.be.false;
         });
+        it("C/W for a buzzer MODAQ doesn't have in the game puts them in from tossup 1", () => {
+            const appState: AppState = new AppState();
+            appState.game.setGameFormat(GameFormats.ACFGameFormat);
+            appState.game.addNewPlayers([
+                new Player("Alice", "Alpha", true),
+                new Player("Anna", "Alpha", false),
+                new Player("Bob", "Beta", true),
+            ]);
+            const packet: PacketState = new PacketState();
+            packet.setTossups([
+                new Tossup("One two three four five", "A"),
+                new Tossup("Six seven eight nine ten", "B"),
+            ]);
+            appState.game.loadPacket(packet);
+            appState.uiState.setCycleIndex(1);
+            appState.uiState.setSelectedWordIndex(2);
+
+            // A bench player (left out of the lineup at the start)
+            appState.uiState.setBuzzedInPlayer({ name: "Anna", teamName: "Alpha" });
+            const out = TossupQuestionController.getOutOfGamePlayers(appState);
+            expect(out).to.deep.equal([{ name: "Anna", teamName: "Alpha", hasBuzzer: true }]);
+            expect(TossupQuestionController.recordBuzzedInPlayerBuzz(appState, /* isCorrect */ false)).to.be.true;
+            expect(appState.game.cycles[1].wrongBuzzes?.[0].marker.player.name).to.equal("Anna");
+            expect(appState.game.getEntryCycle(appState.game.findPlayer("Anna", "Alpha") as Player)).to.equal(0);
+
+            // Someone MODAQ has never heard of (joined late, not on the roster), named the way Klaxon has it
+            appState.uiState.setSelectedWordIndex(3);
+            appState.uiState.setBuzzedInPlayer({ name: "Zed", teamName: "beta " });
+            expect(TossupQuestionController.getOutOfGamePlayers(appState)).to.deep.equal([
+                { name: "Zed", teamName: "Beta", hasBuzzer: true },
+            ]);
+            expect(TossupQuestionController.recordBuzzedInPlayerBuzz(appState, /* isCorrect */ true)).to.be.true;
+            expect(appState.game.cycles[1].correctBuzz?.marker.player.name).to.equal("Zed");
+            expect([...appState.game.getActivePlayers("Beta", 0)].map((p) => p.name)).to.include("Zed");
+        });
         it("A correct buzz in a tossups-only format has no bonus", () => {
             const appState: AppState = createIndividualGame();
 

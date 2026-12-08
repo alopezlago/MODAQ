@@ -21,6 +21,7 @@ import { ErrataButton } from "./ErrataButton";
 import { BonusProtestDialog } from "./dialogs/BonusProtestDialog";
 import { AppState } from "../state/AppState";
 import { FormattedText } from "./FormattedText";
+import { ProsodyBonusText } from "./ProsodyBonusText";
 import type { IFormattedText } from "../parser/IFormattedText";
 import { PostQuestionMetadata } from "./PostQuestionMetadata";
 
@@ -35,10 +36,12 @@ export const BonusQuestion = observer(function BonusQuestion(props: IBonusQuesti
             PacketState.getBonusWords(`${props.bonusIndex + 1}. ${props.bonus.leadin}`, props.appState.activeGame.gameFormat),
         [props.bonusIndex, props.bonus.leadin, props.appState.activeGame.gameFormat]
     );
+    // Read here, not inside the theme consumer below, which mobx doesn't track
+    const prosodyOn: boolean = props.appState.uiState.prosody !== "off";
     const [lastBonus, setLastBonus] = React.useState(props.bonus);
 
     // Unfortunately StackItems reset the font, so we have to override the font there
-    const fontSize: number = props.appState.uiState.questionFontSize;
+    const fontSize: number = props.appState.uiState.displayFontSize;
     const fontFamily: string = props.appState.uiState.fontFamily;
     const stackItemStyles: IStackStyles = {
         root: {
@@ -86,7 +89,7 @@ export const BonusQuestion = observer(function BonusQuestion(props: IBonusQuesti
     return (
         <ThemeContext.Consumer>
             {(theme) => {
-                const fontSize: number = props.appState.uiState.questionFontSize;
+                const fontSize: number = props.appState.uiState.displayFontSize;
                 const classes: IBonusQuestionClassNames = getClassNames(theme, fontSize, !props.inPlay);
 
                 const metadata: JSX.Element | undefined = props.bonus.metadata ? (
@@ -101,11 +104,21 @@ export const BonusQuestion = observer(function BonusQuestion(props: IBonusQuesti
                         <Stack horizontal={true}>
                             <StackItem id={bonusQuestionTextId} styles={stackItemStyles}>
                                 <FocusZone as="div" shouldRaiseClicks={true} direction={FocusZoneDirection.vertical}>
-                                    <FormattedText
-                                        className={classes.bonusLeadin}
-                                        segments={formattedLeadin}
-                                        disabled={disabled}
-                                    />
+                                    {prosodyOn ? (
+                                        <ProsodyBonusText
+                                            className={classes.bonusLeadin}
+                                            text={props.bonus.leadin}
+                                            prefix={`${props.bonusIndex + 1}. `}
+                                            gameFormat={props.appState.activeGame.gameFormat}
+                                            disabled={disabled}
+                                        />
+                                    ) : (
+                                        <FormattedText
+                                            className={classes.bonusLeadin}
+                                            segments={formattedLeadin}
+                                            disabled={disabled}
+                                        />
+                                    )}
                                     {parts}
                                     {metadata}
                                 </FocusZone>
