@@ -740,6 +740,51 @@ function downloadFullBuzz(client: KlaxonClient): void {
     }
 }
 
+// What a game's files on the moderator's computer are called. In a tournament
+// the round and the teams come first, so a folder of them can be told apart
+// at a glance ("klaxon_Round-3_Alpha_vs_Beta_ABCD"); elsewhere the room and
+// the round.
+// A team's name is cut to 20 characters (some run to a sentence), and a game
+// with more than three sides is named by how many there were.
+const FILE_TEAM_MAX = 20;
+const fileWord = (s: string, max = 40): string =>
+    s
+        .trim()
+        .replace(/[^A-Za-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, max)
+        .replace(/-+$/, "");
+export function gameFileStem(code: string, round: string, qbj: IMatch | undefined, tournament: boolean): string {
+    const label = fileWord(round);
+    if (!tournament) {
+        return `klaxon_${code}_round-${label}`;
+    }
+    const teams = (qbj?.match_teams ?? [])
+        .map((t) => fileWord(t.team?.name ?? "", FILE_TEAM_MAX))
+        .filter((n) => n !== "");
+    const teamsPart = teams.length > 3 ? `${teams.length}-teams` : teams.join("_vs_");
+    const roundPart = /^\d+$/.test(label) ? `Round-${label}` : label || "Round";
+    return ["klaxon", roundPart, teamsPart, code].filter((x) => x !== "").join("_");
+}
+
+// The game as a QBJ on this computer, whenever the moderator wants one: the
+// file stats programs read, whatever becomes of Klaxon's copy.
+function downloadGameQbj(client: KlaxonClient, round: string, qbj: IMatch): void {
+    try {
+        const blob = new Blob([JSON.stringify(qbj, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${gameFileStem(client.code, round, qbj, !!client.lastState?.tournamentCode)}.qbj`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch {
+        /* best-effort */
+    }
+}
+
 // A local copy of a game saved to Klaxon, in case the server's is ever lost:
 // the game (QBJ, as filed) and every buzz in the room, including the ones that
 // lost the race (the full buzzpoints), in one file. A MASSINGER game also
@@ -763,7 +808,9 @@ async function downloadGameBackup(client: KlaxonClient, round: string, qbj: IMat
         const backup = {
             format: "klaxon-game-backup-1",
             room: client.code,
+            tournament: client.lastState?.tournamentCode ?? null,
             round,
+            teams: (qbj.match_teams ?? []).map((t) => t.team?.name ?? ""),
             savedAt: new Date().toISOString(),
             game,
             buzzpoints,
@@ -772,7 +819,7 @@ async function downloadGameBackup(client: KlaxonClient, round: string, qbj: IMat
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `klaxon_${client.code}_round-${round.replace(/[^A-Za-z0-9_-]+/g, "_")}_backup.json`;
+        a.download = `${gameFileStem(client.code, round, qbj, !!client.lastState?.tournamentCode)}_backup.json`;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -1253,12 +1300,16 @@ function ModeratorBody(): JSX.Element {
     // the round just played), but reading the wrong packet is worse than one
     // more click.
     const [packetPicked, setPacketPicked] = React.useState<boolean>(false);
+    const [packetFile, setPacketFile] = React.useState<File | undefined>(undefined);
     React.useEffect(() => {
         if (phase === "setup") {
             setPacketPicked(false);
+            // The file chosen for the last game too: the file box comes back
+            // empty, and a file still held here was read again (under the last
+            // round's label) by a moderator who only pressed Start.
+            setPacketFile(undefined);
         }
     }, [phase]);
-    const [packetFile, setPacketFile] = React.useState<File | undefined>(undefined);
     const [setupMsg, setSetupMsg] = React.useState<string>("");
     const [starting, setStarting] = React.useState<boolean>(false);
 
@@ -1605,7 +1656,29 @@ function ModeratorBody(): JSX.Element {
     async function onStart(): Promise<void> {
         const client = clientRef.current;
         if (!client) return;
-        const roundLabel = round.trim() || "1";
+        const roundLabel = round.trim();
+        if (roundLabel === "") {
+            setSetupMsg("Name the round.");
+            return;
+        }
+        // The label is pre-filled with the round just played: a second game
+        // under it is nearly always the next round, mislabeled.
+        if (client.lastState?.tournamentCode) {
+            try {
+                const { games } = await KlaxonApi.listGames(client.code, client.token);
+                const before = games.find((g) => g.round === roundLabel && g.current > 0);
+                if (
+                    before &&
+                    !window.confirm(
+                        `This room already played round "${roundLabel}" (${describeGame(before)}). Start another game as round "${roundLabel}"?`
+                    )
+                ) {
+                    return;
+                }
+            } catch {
+                /* can't tell: start */
+            }
+        }
         setStarting(true);
         setSetupMsg("");
         try {
@@ -3708,6 +3781,15 @@ function Reading(props: {
             <div className="mod-main">
                 <RoomToolbar code={code} label={`Room ${code} · Round ${round}`}>
                     {scorecard.button}
+                    <button
+                        onClick={() => {
+                            const qbj = lastQbjRef.current;
+                            if (qbj) downloadGameQbj(client, round, qbj);
+                        }}
+                        title="The game so far, as a QBJ file on this computer"
+                    >
+                        Download QBJ
+                    </button>
                     <button
                         onClick={() => void nextGame()}
                         disabled={saving}
