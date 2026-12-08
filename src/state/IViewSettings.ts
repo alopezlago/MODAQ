@@ -26,6 +26,9 @@ export interface IViewSettings {
     /** Use the dark theme. */
     useDarkMode: boolean;
 
+    /** Record buzzes with the buzz menu (a dropdown on the word) instead of the player pad. */
+    useBuzzMenu: boolean;
+
     /** The CSS font-family used for questions. This is used as-is, so include any fallback fonts. */
     fontFamily: string;
 

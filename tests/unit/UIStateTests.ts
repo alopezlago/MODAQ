@@ -134,6 +134,7 @@ describe("UIStateTests", () => {
                 noBonusHighlight: true,
                 hideBonusOnDeadTossup: true,
                 useDarkMode: true,
+                useBuzzMenu: true,
                 fontFamily: "Arial, sans-serif",
                 questionFontSize: 24,
                 questionFontColor: "#111111",
@@ -168,6 +169,17 @@ describe("UIStateTests", () => {
 
             expect(appState.uiState.isClockHidden).to.be.false;
             expect(appState.uiState.useDarkMode).to.be.false;
+        });
+
+        it("useBuzzMenu round-trips and reflects the View menu toggle", () => {
+            const appState: AppState = new AppState();
+            expect(appState.uiState.viewSettings.useBuzzMenu).to.be.false;
+
+            appState.uiState.toggleUseBuzzMenu();
+            expect(appState.uiState.viewSettings.useBuzzMenu).to.be.true;
+
+            appState.uiState.setViewSettings({ useBuzzMenu: false });
+            expect(appState.uiState.useBuzzMenu).to.be.false;
         });
 
         it("explicit undefined colors reset to the theme's colors", () => {
