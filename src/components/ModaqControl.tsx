@@ -23,6 +23,7 @@ import { observer } from "mobx-react-lite";
 import * as PacketLoaderController from "./PacketLoaderController";
 import * as TossupQuestionController from "./TossupQuestionController";
 import * as ErrataDialogController from "./dialogs/ErrataDialogController";
+import * as HostErrataController from "./HostErrataController";
 import { StateProvider } from "../contexts/StateContext";
 import { AppState } from "../state/AppState";
 import { IErratum } from "../state/IErratum";
@@ -146,41 +147,6 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
         }
     }, [appState, props.players]);
 
-    // Errata the host owns (e.g. loaded from its server): adopt them whenever that reference changes. Starting a new
-    // game clears errata, since they describe the packet that was just played, so re-seed the host's when that
-    // happens -- they're the host's to keep, not the game's.
-    const hostErrata: IErratum[] | undefined = props.errata;
-    React.useEffect(() => {
-        if (hostErrata == undefined) {
-            return;
-        }
-
-        appState.errata.setErrata(hostErrata);
-        return reaction(
-            () => appState.game.isLoaded,
-            (isLoaded) => {
-                if (isLoaded && appState.errata.errata.length === 0) {
-                    appState.errata.setErrata(hostErrata);
-                }
-            }
-        );
-    }, [appState, hostErrata]);
-
-    // Hand the host every change the moderator makes, so it can save errata with the tournament.
-    const onErrataChange = props.onErrataChange;
-    React.useEffect(() => {
-        if (onErrataChange == undefined) {
-            return;
-        }
-
-        return reaction(
-            () => appState.errata.errata.map((erratum) => ({ ...erratum })),
-            (errata) => onErrataChange(errata),
-            // Otherwise adopting the host's own errata (above) would echo them right back at it
-            { equals: comparer.structural }
-        );
-    }, [appState, onErrataChange]);
-
     const theme: Theme = React.useMemo(
         () =>
             createTheme({
@@ -227,7 +193,9 @@ export interface IModaqControlProps {
     customExport?: ICustomExport;
 
     /**
-     * Initial errata for the current packet, e.g. loaded from a server. Adopted whenever this reference changes.
+     * Errata for the current packet, e.g. loaded from a server. Adopted whenever this reference changes, and after
+     * any saved state is restored, where they replace the errata saved in localStorage. To keep the moderator's marks
+     * across a refresh, pass the latest list received from onErrataChange.
      */
     errata?: IErratum[];
 
@@ -344,9 +312,11 @@ function hasSavedState(props: IModaqControlProps): boolean {
 function initializeControl(appState: AppState, props: IModaqControlProps): () => void {
     let isDisposed = false;
     let disposeViewSettingsReaction: IReactionDisposer | undefined;
+    let disposeHostErrataWatcher: (() => void) | undefined;
 
-    // Only start listening once any saved state has loaded, so the host is only told about the moderator's changes
-    const listenForViewSettingsChanges = (): void => {
+    // Only start listening once any saved state has loaded, so the host is only told about the moderator's changes,
+    // and the host's errata aren't overwritten by the saved ones
+    const onStateRestored = (): void => {
         if (isDisposed) {
             return;
         }
@@ -356,6 +326,7 @@ function initializeControl(appState: AppState, props: IModaqControlProps): () =>
             (settings: IViewSettings) => appState.uiState.onViewSettingsChange?.(settings),
             { equals: comparer.structural }
         );
+        disposeHostErrataWatcher = HostErrataController.watchHostErrata(appState);
     };
 
     if (props.persistState) {
@@ -378,10 +349,10 @@ function initializeControl(appState: AppState, props: IModaqControlProps): () =>
                 });
             }
 
-            listenForViewSettingsChanges();
+            onStateRestored();
         });
     } else {
-        listenForViewSettingsChanges();
+        onStateRestored();
     }
 
     // We have to add the listener at the document layer, otherwise the event isn't picked up if the user clicks on
@@ -423,6 +394,7 @@ function initializeControl(appState: AppState, props: IModaqControlProps): () =>
         document.removeEventListener("keydown", preventSpaceScrollListener);
         isDisposed = true;
         disposeViewSettingsReaction?.();
+        disposeHostErrataWatcher?.();
     };
 }
 
@@ -685,6 +657,14 @@ function update(appState: AppState, props: IModaqControlProps): void {
 
     if (props.onViewSettingsChange !== appState.uiState.onViewSettingsChange) {
         appState.uiState.setOnViewSettingsChange(props.onViewSettingsChange);
+    }
+
+    if (props.errata !== appState.uiState.hostErrata) {
+        appState.uiState.setHostErrata(props.errata);
+    }
+
+    if (props.onErrataChange !== appState.uiState.onErrataChange) {
+        appState.uiState.setOnErrataChange(props.onErrataChange);
     }
 
     if (props.packetName !== appState.uiState.packetFilename && props.packetName !== appState.game.packet.name) {

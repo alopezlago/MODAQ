@@ -1,9 +1,10 @@
 import { assertNever } from "@fluentui/react";
-import { makeAutoObservable } from "mobx";
+import { makeAutoObservable, observable } from "mobx";
 import { ignore } from "mobx-sync";
 
 import * as GameFormats from "./GameFormats";
 import { ITossupProtestEvent, IBonusProtestEvent } from "./Events";
+import { IErratum } from "./IErratum";
 import {
     IPendingFromSheetsNewGameState,
     IPendingNewGame,
@@ -90,6 +91,16 @@ export class UIState {
     // Injected by the host. Called with the current view settings whenever the moderator changes one of them.
     @ignore
     public onViewSettingsChange: ((settings: IViewSettings) => void) | undefined;
+
+    // Injected by the host: errata for the current packet. Applied once any saved state has been restored (see
+    // HostErrataController), so the errata saved in localStorage don't overwrite them. Kept as the host's own
+    // reference, so passing the same list again doesn't re-apply it over the moderator's changes.
+    @ignore
+    public hostErrata: IErratum[] | undefined;
+
+    // Injected by the host. Called with the full errata list whenever the moderator changes it.
+    @ignore
+    public onErrataChange: ((errata: IErratum[]) => void) | undefined;
 
     @ignore
     public importGameStatus: IStatus | undefined;
@@ -203,7 +214,7 @@ export class UIState {
     public yappServiceUrl: string | undefined;
 
     constructor() {
-        makeAutoObservable(this);
+        makeAutoObservable(this, { hostErrata: observable.ref });
 
         this.buildVersion = undefined;
         this.cycleIndex = 0;
@@ -225,6 +236,8 @@ export class UIState {
         };
         this.onFetchQuestionById = undefined;
         this.onViewSettingsChange = undefined;
+        this.hostErrata = undefined;
+        this.onErrataChange = undefined;
 
         // Default to Fabric UI's default font (Segoe UI), then Times New Roman
         this.fontFamily = DefaultFontFamily;
@@ -644,6 +657,14 @@ export class UIState {
 
     public setOnViewSettingsChange(callback: ((settings: IViewSettings) => void) | undefined): void {
         this.onViewSettingsChange = callback;
+    }
+
+    public setHostErrata(errata: IErratum[] | undefined): void {
+        this.hostErrata = errata;
+    }
+
+    public setOnErrataChange(callback: ((errata: IErratum[]) => void) | undefined): void {
+        this.onErrataChange = callback;
     }
 
     // Applies only the fields present in settings. Values are assigned as-is (e.g. fontFamily doesn't get the default

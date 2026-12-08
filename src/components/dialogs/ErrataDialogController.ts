@@ -2,7 +2,7 @@ import * as ExportController from "../ExportController";
 import { AppState } from "../../state/AppState";
 import { Cycle } from "../../state/Cycle";
 import { GameState } from "../../state/GameState";
-import { QuestionType } from "../../state/IErratum";
+import { ErratumCategory, IErratumHighlight, QuestionType } from "../../state/IErratum";
 
 export interface IQuestionReference {
     questionNumber: number;
@@ -59,6 +59,33 @@ export function changeText(appState: AppState, questionNumber: number, questionT
 
 export function removeErratum(appState: AppState, questionNumber: number, questionType: QuestionType): void {
     appState.errata.removeErratum(questionNumber, questionType);
+}
+
+export function toggleCategory(
+    appState: AppState,
+    questionNumber: number,
+    questionType: QuestionType,
+    category: ErratumCategory
+): void {
+    appState.errata.toggleCategory(questionNumber, questionType, category);
+}
+
+export function addHighlight(
+    appState: AppState,
+    questionNumber: number,
+    questionType: QuestionType,
+    highlight: IErratumHighlight
+): void {
+    appState.errata.addHighlight(questionNumber, questionType, highlight);
+}
+
+export function removeHighlight(
+    appState: AppState,
+    questionNumber: number,
+    questionType: QuestionType,
+    highlightIndex: number
+): void {
+    appState.errata.removeHighlight(questionNumber, questionType, highlightIndex);
 }
 
 /**

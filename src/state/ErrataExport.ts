@@ -1,6 +1,7 @@
 import { AppState } from "./AppState";
 import { Bonus, Tossup } from "./PacketState";
-import { IErratum } from "./IErratum";
+import { getErratumCategoryLabel, IErratum, IErratumHighlight } from "./IErratum";
+import { getSectionLabel } from "./ErratumSections";
 
 export const errataExportVersion = 1;
 
@@ -46,6 +47,16 @@ export interface IErratumExport {
      */
     errata: string;
 
+    /**
+     * The kinds of problem the moderator picked, e.g. ["Factual error", "Feng shui"]. Omitted when there aren't any.
+     */
+    categories?: string[];
+
+    /**
+     * The passages of the question the moderator highlighted. Omitted when there aren't any.
+     */
+    highlights?: IErratumHighlightExport[];
+
     thrownOut: boolean;
 
     /**
@@ -62,6 +73,18 @@ export interface IErratumExport {
     answer?: string;
 
     metadata?: string;
+}
+
+export interface IErratumHighlightExport {
+    /**
+     * Where the highlighted words are, e.g. "Question" or "Part 2 answer".
+     */
+    section: string;
+
+    /**
+     * The highlighted words.
+     */
+    text: string;
 }
 
 /**
@@ -99,6 +122,14 @@ function convertErratum(appState: AppState, erratum: IErratum): IErratumExport {
         thrownOut: erratum.thrownOut,
     };
 
+    if (erratum.categories != undefined && erratum.categories.length > 0) {
+        result.categories = erratum.categories.map(getErratumCategoryLabel);
+    }
+
+    if (erratum.highlights != undefined && erratum.highlights.length > 0) {
+        result.highlights = erratum.highlights.map(convertHighlight);
+    }
+
     if (erratum.at != undefined) {
         result.recordedAt = new Date(erratum.at).toISOString();
     }
@@ -125,4 +156,8 @@ function convertErratum(appState: AppState, erratum: IErratum): IErratumExport {
     }
 
     return result;
+}
+
+function convertHighlight(highlight: IErratumHighlight): IErratumHighlightExport {
+    return { section: getSectionLabel(highlight.section), text: highlight.text };
 }
