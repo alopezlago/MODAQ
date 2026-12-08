@@ -22,8 +22,11 @@ import { observer } from "mobx-react-lite";
 
 import * as PacketLoaderController from "./PacketLoaderController";
 import * as TossupQuestionController from "./TossupQuestionController";
+import * as ErrataDialogController from "./dialogs/ErrataDialogController";
+import * as HostErrataController from "./HostErrataController";
 import { StateProvider } from "../contexts/StateContext";
 import { AppState } from "../state/AppState";
+import { IErratum } from "../state/IErratum";
 import { watchReadAlongState } from "../speech/ReadAlongDiagnostics";
 import { GameViewer } from "./GameViewer";
 import { ModalDialogContainer } from "./ModalDialogContainer";
@@ -190,6 +193,20 @@ export interface IModaqControlProps {
     customExport?: ICustomExport;
 
     /**
+     * Errata for the current packet, e.g. loaded from a server. Adopted whenever this reference changes, and after
+     * any saved state is restored, where they replace the errata saved in localStorage. To keep the moderator's marks
+     * across a refresh, pass the latest list received from onErrataChange.
+     */
+    errata?: IErratum[];
+
+    /**
+     * Called whenever the moderator adds, edits, or removes an erratum, with the full new errata list. The errata UI
+     * is always available; this is for hosts that want to save errata themselves instead of (or in addition to)
+     * having the moderator export them to a file.
+     */
+    onErrataChange?: (errata: IErratum[]) => void;
+
+    /**
      * The format of the current game, such as if powers are supported, if tossups are paired with bonuses, etc.
      */
     gameFormat?: IGameFormat;
@@ -295,9 +312,11 @@ function hasSavedState(props: IModaqControlProps): boolean {
 function initializeControl(appState: AppState, props: IModaqControlProps): () => void {
     let isDisposed = false;
     let disposeViewSettingsReaction: IReactionDisposer | undefined;
+    let disposeHostErrataWatcher: (() => void) | undefined;
 
-    // Only start listening once any saved state has loaded, so the host is only told about the moderator's changes
-    const listenForViewSettingsChanges = (): void => {
+    // Only start listening once any saved state has loaded, so the host is only told about the moderator's changes,
+    // and the host's errata aren't overwritten by the saved ones
+    const onStateRestored = (): void => {
         if (isDisposed) {
             return;
         }
@@ -307,6 +326,7 @@ function initializeControl(appState: AppState, props: IModaqControlProps): () =>
             (settings: IViewSettings) => appState.uiState.onViewSettingsChange?.(settings),
             { equals: comparer.structural }
         );
+        disposeHostErrataWatcher = HostErrataController.watchHostErrata(appState);
     };
 
     if (props.persistState) {
@@ -329,10 +349,10 @@ function initializeControl(appState: AppState, props: IModaqControlProps): () =>
                 });
             }
 
-            listenForViewSettingsChanges();
+            onStateRestored();
         });
     } else {
-        listenForViewSettingsChanges();
+        onStateRestored();
     }
 
     // We have to add the listener at the document layer, otherwise the event isn't picked up if the user clicks on
@@ -374,6 +394,7 @@ function initializeControl(appState: AppState, props: IModaqControlProps): () =>
         document.removeEventListener("keydown", preventSpaceScrollListener);
         isDisposed = true;
         disposeViewSettingsReaction?.();
+        disposeHostErrataWatcher?.();
     };
 }
 
@@ -525,6 +546,14 @@ function shortcutHandler(event: KeyboardEvent, appState: AppState): void {
             event.stopPropagation();
             break;
 
+        case "R":
+            // Mark the current question (the bonus once it's earned, otherwise the tossup) as having an erratum.
+            // Details are added at the end of the round.
+            ErrataDialogController.toggleMarkOnCurrentQuestion(appState);
+            event.preventDefault();
+            event.stopPropagation();
+            break;
+
         case "1":
         case "2":
         case "3":
@@ -628,6 +657,14 @@ function update(appState: AppState, props: IModaqControlProps): void {
 
     if (props.onViewSettingsChange !== appState.uiState.onViewSettingsChange) {
         appState.uiState.setOnViewSettingsChange(props.onViewSettingsChange);
+    }
+
+    if (props.errata !== appState.uiState.hostErrata) {
+        appState.uiState.setHostErrata(props.errata);
+    }
+
+    if (props.onErrataChange !== appState.uiState.onErrataChange) {
+        appState.uiState.setOnErrataChange(props.onErrataChange);
     }
 
     if (props.packetName !== appState.uiState.packetFilename && props.packetName !== appState.game.packet.name) {
