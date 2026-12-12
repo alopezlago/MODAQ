@@ -282,6 +282,7 @@ export class UIState {
             noBonusHighlight: this.noBonusHighlight,
             hideBonusOnDeadTossup: this.hideBonusOnDeadTossup,
             useDarkMode: this.useDarkMode,
+            useBuzzMenu: this.useBuzzMenu,
             fontFamily: this.fontFamily,
             questionFontSize: this.questionFontSize,
             questionFontColor: this.questionFontColor,
@@ -672,6 +673,9 @@ export class UIState {
         }
         if (settings.useDarkMode != undefined) {
             this.useDarkMode = settings.useDarkMode;
+        }
+        if (settings.useBuzzMenu != undefined) {
+            this.useBuzzMenu = settings.useBuzzMenu;
         }
         if (settings.fontFamily != undefined && settings.fontFamily.trim() !== "") {
             this.fontFamily = settings.fontFamily;
