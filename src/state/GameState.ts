@@ -66,7 +66,7 @@ export class GameState {
             loadPacket: action,
             setCycles: action,
             setGameFormat: action,
-            removeNewPlayer: action,
+            removePlayerJoin: action,
             setPlayers: action,
         });
 
@@ -351,6 +351,9 @@ export class GameState {
 
                     if (leaveEvent != undefined) {
                         cycle.removePlayerLeaves(leaveEvent);
+
+                        // Undoing the leave puts them back in the game, so a join would count them twice
+                        return;
                     }
                 }
 
@@ -611,21 +614,56 @@ export class GameState {
         this.hasUpdates = false;
     }
 
-    public removeNewPlayer(player: IPlayer): void {
-        const playersSize = this.players.length;
-        this.players = this.players.filter((p) => p !== player);
+    /**
+     * Removes a player's join event, e.g. when it's deleted from the event log. The player stays on the roster (as a
+     * substitute if they weren't a starter). If the join put them in the game, their buzzes until they leave are removed,
+     * and the event that takes them out is dropped (a Leave) or turned into a join for the incoming player (a
+     * substitution), since they're no longer in the game to leave it.
+     */
+    public removePlayerJoin(cycle: Cycle, join: IPlayerJoinsEvent): void {
+        const cycleIndex: number = this.cycles.indexOf(cycle);
+        cycle.removePlayerJoins(join);
+        this.markUpdateNeeded();
 
-        if (this.players.length === playersSize) {
+        if (cycleIndex === -1 || join.isInactive) {
             return;
         }
 
-        // We have to go through future cycles and remove events where the player is mentioned. This should be handled
-        // inside of the cycle.
-        for (const cycle of this.cycles) {
-            cycle.removeNewPlayerEvents(player);
+        // If they were already in the game without this join, nothing else depended on it
+        const player: IPlayer = join.inPlayer;
+        const wasActive: boolean =
+            cycleIndex === 0
+                ? this.players.some((p) => p.isStarter && PlayerUtils.playersEqual(p, player))
+                : [...this.getActivePlayers(player.teamName, cycleIndex - 1)].some((p) =>
+                      PlayerUtils.playersEqual(p, player)
+                  );
+        if (wasActive) {
+            return;
         }
 
-        this.markUpdateNeeded();
+        for (let i = cycleIndex; i < this.cycles.length; i++) {
+            const currentCycle: Cycle = this.cycles[i];
+            if (i > cycleIndex) {
+                const leave: IPlayerLeavesEvent | undefined = currentCycle.playerLeaves?.find((event) =>
+                    PlayerUtils.playersEqual(event.outPlayer, player)
+                );
+                if (leave != undefined) {
+                    currentCycle.removePlayerLeaves(leave);
+                    return;
+                }
+            }
+
+            currentCycle.removePlayerBuzzes(player);
+
+            const sub: ISubstitutionEvent | undefined = currentCycle.subs?.find((event) =>
+                PlayerUtils.playersEqual(event.outPlayer, player)
+            );
+            if (sub != undefined) {
+                currentCycle.removeSubstitution(sub);
+                currentCycle.addPlayerJoins(sub.inPlayer, /* isInactive */ false);
+                return;
+            }
+        }
     }
 
     public setCycles(cycles: Cycle[]): void {
