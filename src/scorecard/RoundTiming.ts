@@ -19,19 +19,31 @@ const maximumTraceEntries = 600;
 
 export type TimedPosition = [at: number, wordIndex: number];
 
+export type VoiceBurst = [start: number, end: number, levelDb?: number];
+
+export type StumbleKind = "repeat" | "correction";
+
+export type TimedStumble = [at: number, wordIndex: number, kind: StumbleKind];
+
 export interface IRoundTimingRuling {
     at: number;
     correct: boolean;
     // The word the buzz was saved on (MODAQ's marker position)
     position: number;
+    // Point value of the ruling (e.g. 15, 10, -5, 0), when known
+    points?: number;
 }
 
 export interface IRoundTimingBonus {
     // [first word, last word] of each part, as indexes into the words followed for the bonus (leadin first)
     parts: [number, number][];
     trace: TimedPosition[];
+    // Local VAD speech bursts [startMs, endMs, levelDb] recorded while following this bonus
+    voice?: VoiceBurst[];
     // When each part was last marked (right, or set back to wrong), by part
     scored: (number | null)[];
+    // Points currently recorded for each part, by part (used to tell converted from missed parts)
+    partPoints?: (number | null)[];
 }
 
 export interface IRoundTimingQuestion {
@@ -39,10 +51,26 @@ export interface IRoundTimingQuestion {
     // 1-based tossup number in the packet
     tossup: number;
     shownAt: number;
+    // First time the moderator advanced past this cycle (so going back later to edit doesn't distort gaps)
+    leftAt?: number;
     // Words read-along followed on the tossup (MODAQ's buzzable words, without the end marker)
     words?: string[];
+    // First buzzable word index after the power marker (*), if the tossup has one
+    powerMark?: number;
+    // 0-based buzzable word indexes covered by pronunciation guides on this tossup
+    guidedWords?: number[];
     trace: TimedPosition[];
+    // Local VAD speech bursts [startMs, endMs, levelDb] recorded while reading this tossup
+    voice?: VoiceBurst[];
+    // Verbal stumbles (repeated words or self-corrections) detected from finalized transcripts
+    stumbles?: TimedStumble[];
     recognized: number[];
+    // Recognitions specifically from the host's buzzer (as opposed to Space / opening the buzz menu)
+    buzzerRecognized?: number[];
+    // Timestamps when a recognized buzz was cleared/cancelled without being ruled (accidental buzz, Escape, etc.)
+    cleared?: number[];
+    // Timestamps specifically when the host's buzzer cleared without a ruling
+    buzzerCleared?: number[];
     rulings: IRoundTimingRuling[];
     heard: number[];
     bonus?: IRoundTimingBonus;
@@ -52,6 +80,8 @@ export interface IRoundTimingLog {
     v: 1;
     key: string;
     startedAt: number;
+    // Whether the game format includes bonuses (undefined in older logs: assume true)
+    hasBonuses?: boolean;
     // By cycle index
     questions: Record<number, IRoundTimingQuestion>;
 }
@@ -110,6 +140,17 @@ export function clearRoundTiming(key: string): void {
     }
 }
 
+/** Records whether this game's format includes bonuses. */
+export function recordGameFormat(hasBonuses: boolean): void {
+    const active: IRoundTimingLog | undefined = activeLog();
+    if (active == undefined || active.hasBonuses === hasBonuses) {
+        return;
+    }
+
+    active.hasBonuses = hasBonuses;
+    save();
+}
+
 /** The moderator is on this question (called whenever the cycle on screen changes). */
 export function recordQuestionShown(cycle: number, tossupNumber: number): void {
     const active: IRoundTimingLog | undefined = activeLog();
@@ -132,21 +173,43 @@ export function recordQuestionShown(cycle: number, tossupNumber: number): void {
     }
 }
 
+/** The moderator moved forward past this cycle for the first time. */
+export function recordQuestionLeft(cycle: number): void {
+    const active: IRoundTimingLog | undefined = activeLog();
+    const question: IRoundTimingQuestion | undefined = active?.questions[cycle];
+    if (question == undefined || question.leftAt != undefined) {
+        return;
+    }
+
+    question.leftAt = now();
+    save();
+}
+
 /** Read-along is following these tossup words on the question on screen. */
-export function recordTossupWords(words: string[]): void {
+export function recordTossupWords(words: string[], powerMark?: number, guidedWords?: number[]): void {
     const question: IRoundTimingQuestion | undefined = currentQuestion();
     if (question == undefined) {
         return;
     }
 
     question.words = words;
+    if (powerMark != undefined) {
+        question.powerMark = powerMark;
+    }
+    if (guidedWords != undefined && guidedWords.length > 0) {
+        question.guidedWords = guidedWords;
+    }
     save();
 }
 
 /** Read-along is following this bonus: the leadin and each part's words, in order. */
 export function recordBonusWords(leadinWordCount: number, partWordCounts: number[]): void {
     const question: IRoundTimingQuestion | undefined = currentQuestion();
-    if (question == undefined || question.bonus != undefined) {
+    if (question == undefined) {
+        return;
+    }
+
+    if (question.bonus != undefined && question.bonus.parts.length > 0) {
         return;
     }
 
@@ -157,7 +220,23 @@ export function recordBonusWords(leadinWordCount: number, partWordCounts: number
         start += count;
     }
 
-    question.bonus = { parts, trace: [], scored: partWordCounts.map(() => null) };
+    if (question.bonus == undefined) {
+        question.bonus = {
+            parts,
+            trace: [],
+            scored: partWordCounts.map(() => null),
+            partPoints: partWordCounts.map(() => null),
+        };
+    } else {
+        question.bonus.parts = parts;
+        while (question.bonus.scored.length < partWordCounts.length) {
+            question.bonus.scored.push(null);
+        }
+        question.bonus.partPoints = question.bonus.partPoints ?? partWordCounts.map(() => null);
+        while (question.bonus.partPoints.length < partWordCounts.length) {
+            question.bonus.partPoints.push(null);
+        }
+    }
     save();
 }
 
@@ -182,27 +261,106 @@ export function recordReaderPosition(kind: "tossup" | "bonus", wordIndex: number
     save();
 }
 
-/** A buzz was recognized: the host's buzzer has someone in, Space was pressed, or the buzz menu opened. */
-export function recordBuzzRecognized(): void {
-    pushTime((question) => question.recognized);
+/** A local VAD speech burst ended while following a tossup or bonus. */
+export function recordVoiceBurst(kind: "tossup" | "bonus", burst: VoiceBurst): void {
+    const question: IRoundTimingQuestion | undefined = currentQuestion();
+    if (question == undefined || burst[1] < burst[0]) {
+        return;
+    }
+
+    if (kind === "tossup") {
+        question.voice = question.voice ?? [];
+        if (question.voice.length >= maximumTraceEntries) {
+            return;
+        }
+        question.voice.push(burst);
+    } else {
+        if (question.bonus == undefined) {
+            return;
+        }
+        question.bonus.voice = question.bonus.voice ?? [];
+        if (question.bonus.voice.length >= maximumTraceEntries) {
+            return;
+        }
+        question.bonus.voice.push(burst);
+    }
+    save();
 }
 
-/** A ruling word ("correct", "neg", "ten") was heard on the microphone. */
+/** A verbal stumble (repeated word or self-correction) was heard while reading a tossup. */
+export function recordStumble(wordIndex: number, kind: StumbleKind): void {
+    const question: IRoundTimingQuestion | undefined = currentQuestion();
+    if (question == undefined || wordIndex < 0) {
+        return;
+    }
+
+    question.stumbles = question.stumbles ?? [];
+    if (question.stumbles.length >= maximumTraceEntries) {
+        return;
+    }
+
+    question.stumbles.push([now(), wordIndex, kind]);
+    save();
+}
+
+/** A buzz was recognized: the host's buzzer has someone in, Space was pressed, or the buzz menu opened. */
+export function recordBuzzRecognized(source?: "buzzer" | "manual"): void {
+    const question: IRoundTimingQuestion | undefined = currentQuestion();
+    if (question == undefined) {
+        return;
+    }
+
+    const at: number = now();
+    if (question.recognized.length < maximumTraceEntries) {
+        question.recognized.push(at);
+    }
+    if (source === "buzzer") {
+        question.buzzerRecognized = question.buzzerRecognized ?? [];
+        if (question.buzzerRecognized.length < maximumTraceEntries) {
+            question.buzzerRecognized.push(at);
+        }
+    }
+    save();
+}
+
+/** A recognized buzz was cleared or cancelled without a ruling (accidental buzz, withdrawal, Escape). */
+export function recordBuzzCleared(source: "buzzer" | "manual" = "buzzer"): void {
+    const question: IRoundTimingQuestion | undefined = currentQuestion();
+    if (question == undefined) {
+        return;
+    }
+
+    const at: number = now();
+    question.cleared = question.cleared ?? [];
+    if (question.cleared.length < maximumTraceEntries) {
+        question.cleared.push(at);
+    }
+    if (source === "buzzer") {
+        question.buzzerCleared = question.buzzerCleared ?? [];
+        if (question.buzzerCleared.length < maximumTraceEntries) {
+            question.buzzerCleared.push(at);
+        }
+    }
+    save();
+}
+
+/** A ruling word ("correct", "neg", "power") was heard on the microphone. */
 export function recordRulingHeard(): void {
     pushTime((question) => question.heard);
 }
 
-export function recordRuling(correct: boolean, position: number): void {
+export function recordRuling(correct: boolean, position: number, points?: number): void {
     const question: IRoundTimingQuestion | undefined = currentQuestion();
     if (question == undefined || question.rulings.length >= maximumTraceEntries) {
         return;
     }
 
-    question.rulings.push({ at: now(), correct, position });
+    const ruling: IRoundTimingRuling = points != undefined ? { at: now(), correct, position, points } : { at: now(), correct, position };
+    question.rulings.push(ruling);
     save();
 }
 
-export function recordBonusPartScored(partIndex: number): void {
+export function recordBonusPartScored(partIndex: number, points?: number): void {
     const question: IRoundTimingQuestion | undefined = currentQuestion();
     if (question == undefined) {
         return;
@@ -210,10 +368,14 @@ export function recordBonusPartScored(partIndex: number): void {
 
     if (question.bonus == undefined) {
         // Scored without read-along following the bonus: still worth knowing when
-        question.bonus = { parts: [], trace: [], scored: [] };
+        question.bonus = { parts: [], trace: [], scored: [], partPoints: [] };
     }
 
     question.bonus.scored[partIndex] = now();
+    if (points != undefined) {
+        question.bonus.partPoints = question.bonus.partPoints ?? [];
+        question.bonus.partPoints[partIndex] = points;
+    }
     save();
 }
 

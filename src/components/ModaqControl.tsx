@@ -29,6 +29,7 @@ import * as TossupQuestionController from "./TossupQuestionController";
 import { StateProvider } from "../contexts/StateContext";
 import { IErratum } from "../state/IErratum";
 import { TiebreakerContext, ITiebreakerContextValue, ITiebreakerItem } from "../contexts/TiebreakerContext";
+import { AboveTossupContext } from "../contexts/AboveTossupContext";
 import { BelowTossupContext } from "../contexts/BelowTossupContext";
 import { NewGameNoticeContext, INewGameNoticeContextValue } from "../contexts/NewGameNoticeContext";
 import { HostNewGameContext, IHostNewGameContextValue } from "../contexts/HostNewGameContext";
@@ -44,7 +45,7 @@ import { IGameFormat } from "../state/IGameFormat";
 import { IPacket } from "../state/IPacket";
 import { IPlayer, Player } from "../state/TeamState";
 import { PendingGameType } from "../state/IPendingNewGame";
-import { Bonus, PacketState, Tossup } from "../state/PacketState";
+import { Bonus, IMissedPower, PacketState, Tossup } from "../state/PacketState";
 import { ICustomExport } from "../state/CustomExport";
 import { IHostSettings } from "../state/IHostSettings";
 import { Cycle } from "../state/Cycle";
@@ -191,13 +192,33 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
 
         return watchRoundTiming(appState);
     }, [appState, roundTimingKey]);
-    // ...or by the host's buzzer
+    // ...or by the host's buzzer. Clearing the buzzer without adding a ruling (accidental buzz, withdrawal) records
+    // a clear so the abandoned buzz doesn't inflate the next ruling's wait or look like reading past a buzz.
     const buzzedInName: string | undefined = props.buzzedInPlayer?.name;
+    const buzzedInRef = React.useRef<{ name: string; cycle: number; rulings: number } | undefined>(undefined);
     React.useEffect(() => {
+        const cycleIndex: number = appState.uiState.cycleIndex;
+        const cycle: Cycle | undefined =
+            cycleIndex < appState.game.cycles.length ? appState.game.cycles[cycleIndex] : undefined;
+        const rulingCount: number =
+            cycle == undefined ? 0 : (cycle.correctBuzz ? 1 : 0) + (cycle.wrongBuzzes?.length ?? 0);
+        const previous = buzzedInRef.current;
+
         if (buzzedInName != undefined) {
-            RoundTiming.recordBuzzRecognized();
+            if (previous == undefined || previous.name !== buzzedInName) {
+                if (previous != undefined && previous.cycle === cycleIndex && rulingCount === previous.rulings) {
+                    RoundTiming.recordBuzzCleared("buzzer");
+                }
+                RoundTiming.recordBuzzRecognized("buzzer");
+            }
+            buzzedInRef.current = { name: buzzedInName, cycle: cycleIndex, rulings: rulingCount };
+        } else {
+            if (previous != undefined && previous.cycle === cycleIndex && rulingCount === previous.rulings) {
+                RoundTiming.recordBuzzCleared("buzzer");
+            }
+            buzzedInRef.current = undefined;
         }
-    }, [buzzedInName]);
+    }, [appState, buzzedInName]);
 
     // Errata the host owns (e.g. loaded from its server): adopt them whenever
     // that reference changes. Starting a new game clears errata, since they
@@ -691,6 +712,22 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
                             // ...and the questions themselves, for a host that
                             // shows the room what it has already played.
                             const questions: string[] = appState.game.packet.tossups.map((t) => t.question ?? "");
+                            // How far past a power each correct buzz was. Not where the reader never said where the
+                            // buzz came: that one only counts as being at the end.
+                            const missedPowers: IGameUpdateMissedPower[] = [];
+                            appState.game.playableCycles.forEach((cycle, i) => {
+                                const correct = cycle.correctBuzz;
+                                if (correct == undefined || correct.marker.isPositionAssumed) {
+                                    return;
+                                }
+                                const missed = appState.game.packet.tossups[correct.tossupIndex]?.getMissedPower(
+                                    appState.game.gameFormat,
+                                    correct.marker.position
+                                );
+                                if (missed != undefined) {
+                                    missedPowers.push({ cycle: i + 1, ...missed });
+                                }
+                            });
                             onGameUpdateRef.current?.(
                                 QBJ.toQBJ(appState.game, appState.uiState.packetFilename),
                                 inProgress,
@@ -702,7 +739,8 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
                                 questions,
                                 appState.game.lastUpdate?.getTime?.(),
                                 // The format the game is actually played under (whatever chose it).
-                                appState.game.gameFormat.regulationTossupCount
+                                appState.game.gameFormat.regulationTossupCount,
+                                missedPowers
                             );
                         } catch {
                             /* a transient inconsistent state shouldn't crash the reader */
@@ -720,6 +758,58 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
             dispose();
         };
     }, [appState, hasGameUpdate]);
+
+    // The tossup being read, at once: the host's update above is debounced, and waits for the game to be written out.
+    const onTossupChange = props.onTossupChange;
+    React.useEffect(() => {
+        if (onTossupChange == undefined) {
+            return;
+        }
+        return reaction(
+            (): ITossupBeingRead | undefined => {
+                // Read first, so the reaction runs again once a game loads (see onBuzzJudged below)
+                const cycleIndex: number = appState.uiState.cycleIndex;
+                appState.game.lastUpdate;
+                if (!appState.game.isLoaded || cycleIndex >= appState.game.cycles.length) {
+                    return undefined;
+                }
+
+                const cycle: Cycle = appState.game.cycles[cycleIndex];
+                const tossupIndex: number = appState.game.getTossupIndex(cycleIndex);
+                const question: string | undefined = appState.game.getTossup(cycleIndex)?.question;
+                if (question == undefined) {
+                    return undefined;
+                }
+
+                const wrongTeams: Set<string> = new Set(
+                    (cycle.wrongBuzzes ?? [])
+                        .filter((buzz) => buzz.tossupIndex === tossupIndex)
+                        .map((buzz) => buzz.marker.player.teamName)
+                );
+                const teamNames: string[] = appState.game.teamNames;
+                return {
+                    questionNumber: cycleIndex + 1,
+                    tossupIndex,
+                    question,
+                    isOver:
+                        cycle.correctBuzz != undefined ||
+                        (teamNames.length > 0 && teamNames.every((name) => wrongTeams.has(name))),
+                };
+            },
+            (tossup) => onTossupChange(tossup),
+            {
+                fireImmediately: true,
+                equals: (a, b) =>
+                    a === b ||
+                    (a != undefined &&
+                        b != undefined &&
+                        a.questionNumber === b.questionNumber &&
+                        a.tossupIndex === b.tossupIndex &&
+                        a.question === b.question &&
+                        a.isOver === b.isOver),
+            }
+        );
+    }, [appState, onTossupChange]);
 
     // Buzz judgments: fire when the reader marks a buzz correct or wrong on the
     // question being read (not when revisiting an already-judged question), so a
@@ -826,6 +916,7 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
                 <HostNewGameContext.Provider value={hostNewGameValue}>
                 <TiebreakerContext.Provider value={tiebreakerValue}>
                 <BelowTossupContext.Provider value={props.belowTossup}>
+                <AboveTossupContext.Provider value={props.aboveTossup}>
                     <ThemeProvider theme={theme} applyTo={applyTo}>
                         <div className="modaq-control">
                             <GameViewer />
@@ -833,6 +924,7 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
                             <ModalDialogContainer />
                         </div>
                     </ThemeProvider>
+                </AboveTossupContext.Provider>
                 </BelowTossupContext.Provider>
                 </TiebreakerContext.Provider>
                 </HostNewGameContext.Provider>
@@ -845,6 +937,23 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
 // We can't use observables here since the user could pass in different instances of IModaqControlProps
 // TODO: Should take a callback and settings for export (which ones are enabled, any new export options with a callback
 // of game state/QBJ file?)
+// The tossup being read, as passed to onTossupChange
+export interface ITossupBeingRead {
+    // The question number in the game, from 1 (the currentQuestion of onGameUpdate)
+    questionNumber: number;
+    // Where it is in the packet, which differs after a throw-out
+    tossupIndex: number;
+    question: string;
+    // It was answered, or every team has answered wrong
+    isOver: boolean;
+}
+
+// A correct buzz that missed a power, as passed to onGameUpdate
+export interface IGameUpdateMissedPower extends IMissedPower {
+    // The question number in the game, from 1
+    cycle: number;
+}
+
 // A pending protest, as passed to onGameUpdate: everything the room already
 // heard out loud (who protested what, and the answer they gave) — never the
 // moderator's private notes.
@@ -942,7 +1051,9 @@ export interface IModaqControlProps {
         lastUpdate?: number,
         // Tossups in regulation, from the game's own format: the rest of a
         // longer packet is only read to break a tie.
-        regulationTossups?: number
+        regulationTossups?: number,
+        // The correct buzzes that came after a power mark, and by how many words.
+        missedPowers?: IGameUpdateMissedPower[]
     ) => void;
 
     /**
@@ -1091,6 +1202,17 @@ export interface IModaqControlProps {
      * submitted, where the reader is already looking.
      */
     belowTossup?: React.ReactNode;
+
+    /**
+     * Shown above the current tossup's words. Klaxon asks there whether to show the players the tossup's note.
+     */
+    aboveTossup?: React.ReactNode;
+
+    /**
+     * Called with the tossup being read whenever it changes (including when it's answered, or thrown out and
+     * replaced), and with undefined when there isn't one. Pass the same function on each render.
+     */
+    onTossupChange?: (tossup: ITossupBeingRead | undefined) => void;
 
     /**
      * Called with whether a game is loaded: once when the control is ready (after any saved game is restored), and

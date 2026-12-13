@@ -23,6 +23,7 @@ import { ReaderFollowerIndicator } from "./ReaderFollowerIndicator";
 import { ReaderFollowerSession } from "./ReaderFollowerSession";
 import { ErrataButton } from "./ErrataButton";
 import { useTiebreakers } from "../contexts/TiebreakerContext";
+import { AboveTossupContext } from "../contexts/AboveTossupContext";
 import { BelowTossupContext } from "../contexts/BelowTossupContext";
 import { FormattedText } from "./FormattedText";
 import {
@@ -91,11 +92,13 @@ export const TossupQuestion = observer(function TossupQuestion(props: IQuestionP
     // Wrong buzzes keep the tossup live, so keep following.
     const isTossupOver: boolean = props.cycle.correctBuzz != undefined;
     const gameFormat: IGameFormat = props.appState.activeGame.gameFormat;
+    const scorecardOn: boolean = props.appState.uiState.roundScorecard && RoundTiming.isRoundTimingActive();
+    React.useEffect(() => {
+        readerFollowerSessionRef.current?.setVoiceTracking(scorecardOn);
+    }, [scorecardOn, isReaderFollowingEnabled, readerFollowerRestartCount]);
     // Experimental: with the moderator scorecard on, the bonus that follows is followed too, only to time it
     const timedBonus: Bonus | undefined =
-        isTossupOver && props.appState.uiState.roundScorecard && RoundTiming.isRoundTimingActive()
-            ? props.appState.activeGame.packet.bonuses[props.bonusIndex]
-            : undefined;
+        isTossupOver && scorecardOn ? props.appState.activeGame.packet.bonuses[props.bonusIndex] : undefined;
     React.useEffect(() => {
         const session: ReaderFollowerSession | undefined = readerFollowerSessionRef.current;
         if (timedBonus != undefined) {
@@ -305,16 +308,18 @@ export const TossupQuestion = observer(function TossupQuestion(props: IQuestionP
     );
     // Only on the question being read: the event log's past tossups have nothing new to show.
     const hostBelowTossup: React.ReactNode = React.useContext(BelowTossupContext);
-    const belowTossup: React.ReactNode =
-        props.cycle === props.appState.activeGame.cycles[props.appState.uiState.cycleIndex]
-            ? hostBelowTossup
-            : undefined;
+    const hostAboveTossup: React.ReactNode = React.useContext(AboveTossupContext);
+    const isBeingRead: boolean =
+        props.cycle === props.appState.activeGame.cycles[props.appState.uiState.cycleIndex];
+    const belowTossup: React.ReactNode = isBeingRead ? hostBelowTossup : undefined;
+    const aboveTossup: React.ReactNode = isBeingRead ? hostAboveTossup : undefined;
 
     // Need tossuptext/answer in one container, X in the other
     return (
         <div className={`${classes.tossupContainer} tossup`}>
             <TossupProtestDialog appState={props.appState} cycle={props.cycle} />
             <div ref={tossupTextRef}>
+                {aboveTossup}
                 <FocusZone
                     as="div"
                     className={[classes.tossupQuestionText, questionTextLayoutClass ?? prosodyLines]

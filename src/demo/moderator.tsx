@@ -3,7 +3,16 @@ import * as ReactDOM from "react-dom";
 import { initializeIcons } from "@fluentui/react";
 
 import "./moderator.css";
-import { IGameUpdateProtest, IHostNewGame, IHostTeam, ILiveTeam, ModaqControl } from "../components/ModaqControl";
+import {
+    IGameUpdateMissedPower,
+    IGameUpdateProtest,
+    IHostNewGame,
+    IHostTeam,
+    ILiveTeam,
+    ITossupBeingRead,
+    ModaqControl,
+} from "../components/ModaqControl";
+import { PlayerNotePrompt } from "./PlayerNotePrompt";
 import { IHostSettings } from "../state/IHostSettings";
 import { PACKET_ACCEPT, readPacketFile, packetName as fileStem } from "./packetFile";
 import { PacketDrop } from "./PacketDrop";
@@ -357,7 +366,8 @@ function useGameSync(
     lastUpdate?: number,
     exportAs?: IExportAs,
     // Tossups in regulation, from the game's own format: the players' "Tossup N of M".
-    regulation?: number
+    regulation?: number,
+    missedPowers?: IGameUpdateMissedPower[]
 ) => void {
     const lastKey = React.useRef<string>("");
     const hadEvents = React.useRef<boolean>(false);
@@ -378,7 +388,8 @@ function useGameSync(
             questions?: string[],
             lastUpdate?: number,
             exportAs?: IExportAs,
-            regulation?: number
+            regulation?: number,
+            missedPowers?: IGameUpdateMissedPower[]
         ) => {
             const lists = {
                 // The whole packet's categories, in packet order. The server
@@ -401,6 +412,8 @@ function useGameSync(
                 currentQuestion,
                 hasBonuses: hasBonuses !== false,
                 protests: protests ?? [],
+                // For the players' "6 words out of power" (the server drops it unless the room asks for it).
+                missedPowers: missedPowers ?? [],
                 // Which of a shootout's packets this game is (null elsewhere).
                 packet: packetOf?.() ?? null,
                 regulation,
@@ -918,7 +931,13 @@ function useKlaxonDark(): [boolean, (dark: boolean) => void] {
 // MODAQ, in the page's theme. Never asks whether to abandon an old game: here
 // a game is only ever old because someone reopened it on purpose (from their
 // games page, the room's previous games, or an old room).
-function KlaxonModaq(props: React.ComponentProps<typeof ModaqControl>): JSX.Element {
+function KlaxonModaq(
+    allProps: React.ComponentProps<typeof ModaqControl> & {
+        room: { client: KlaxonClient; state: IPublicRoomState | undefined };
+    }
+): JSX.Element {
+    const { room, ...props } = allProps;
+    const [tossup, setTossup] = React.useState<ITossupBeingRead | undefined>(undefined);
     const [dark, setDark] = useKlaxonDark();
     const [deviceSettings, onDeviceSettingsChange] = useAccountModaqSettings();
     // Klaxon's protest panel asking MODAQ to record a protest (protestRecord.ts)
@@ -928,6 +947,8 @@ function KlaxonModaq(props: React.ComponentProps<typeof ModaqControl>): JSX.Elem
     return (
         <ModaqControl
             {...props}
+            onTossupChange={setTossup}
+            aboveTossup={<PlayerNotePrompt client={room.client} state={room.state} tossup={tossup} />}
             protestRequest={protestRequest}
             onProtestRequestResult={onProtestRequestResult}
             enterPlayerRequest={enterPlayerRequest}
@@ -3672,7 +3693,8 @@ function Reading(props: {
             answers?: string[],
             questions?: string[],
             lastUpdate?: number,
-            regulationTossups?: number
+            regulationTossups?: number,
+            missedPowers?: IGameUpdateMissedPower[]
         ) => {
             lastQbjRef.current = qbj; // what Save & next game files
             gameSeenRef.current = true; // there is a game here (see onNoGameLoaded)
@@ -3700,7 +3722,8 @@ function Reading(props: {
                     atEnd: inProgress === false,
                     regulation: regulationTossups ?? gameFormatRef.current?.regulationTossupCount,
                 },
-                regulationTossups ?? gameFormatRef.current?.regulationTossupCount
+                regulationTossups ?? gameFormatRef.current?.regulationTossupCount,
+                missedPowers
             );
         },
         [code, token, round, syncGame]
@@ -3808,6 +3831,7 @@ function Reading(props: {
                     </details>
                 )}
                 <KlaxonModaq
+                    room={{ client, state: roomState }}
                     belowTossup={<SubmittedAnswers state={roomState} client={client} />}
                     applyStylingToRoot={false}
                     buildVersion={__BUILD_VERSION__}
@@ -3950,8 +3974,8 @@ function LiteReading(props: {
     const onGameUpdate = React.useCallback(
         (...args: Parameters<NonNullable<React.ComponentProps<typeof ModaqControl>["onGameUpdate"]>>) => {
             lastQbjRef.current = args[0];
-            const [qbj, inProgress, question, hasBonuses, protests, categories, answers, questions, lastUpdate, regulation] = args;
-            syncGame(qbj, inProgress, question, hasBonuses, protests, categories, answers, questions, lastUpdate, undefined, regulation);
+            const [qbj, inProgress, question, hasBonuses, protests, categories, answers, questions, lastUpdate, regulation, missedPowers] = args;
+            syncGame(qbj, inProgress, question, hasBonuses, protests, categories, answers, questions, lastUpdate, undefined, regulation, missedPowers);
         },
         [syncGame]
     );
@@ -4131,6 +4155,7 @@ function LiteReading(props: {
                 <div className={showStart && !gameLoaded ? "mod-modaq-idle" : undefined}>
                     {!staging && (
                         <KlaxonModaq
+                            room={{ client, state: roomState }}
                             belowTossup={<SubmittedAnswers state={roomState} client={client} />}
                             key={gameKey}
                             applyStylingToRoot={false}
@@ -5063,7 +5088,8 @@ function ShootoutReading(props: {
             answers?: string[],
             questions?: string[],
             lastUpdate?: number,
-            regulationTossups?: number
+            regulationTossups?: number,
+            missedPowers?: IGameUpdateMissedPower[]
         ) => {
             const id = gamePacket.current;
             const p = packetsRef.current.find((x) => x.id === id);
@@ -5089,7 +5115,8 @@ function ShootoutReading(props: {
                     atEnd: inProgress === false,
                     regulation: regulationTossups ?? formatRef.current?.regulationTossupCount,
                 },
-                regulationTossups ?? formatRef.current?.regulationTossupCount
+                regulationTossups ?? formatRef.current?.regulationTossupCount,
+                missedPowers
             );
             lastGame.current = {
                 args: [qbj, inProgress, currentQuestion, hasBonuses, protests, categories, answers, questions],
@@ -5338,6 +5365,7 @@ function ShootoutReading(props: {
                 )}
                 {!staging && (
                     <KlaxonModaq
+                        room={{ client, state: roomState }}
                         belowTossup={<SubmittedAnswers state={roomState} client={client} />}
                         key={gameKey}
                         applyStylingToRoot={false}

@@ -20,6 +20,54 @@ const superpowersGameFormat: IGameFormat = {
 };
 
 describe("PacketStateTests", () => {
+    describe("getMissedPower", () => {
+        // a0 b1 (+) c2 d3 ("dee") e4 (*) f5 g6 h7 END8
+        const both: Tossup = new Tossup('a b (+) c d ("dee") e (*) f g h', "Answer");
+        const missed = (tossup: Tossup, format: IGameFormat, index: number): string | undefined => {
+            const result = tossup.getMissedPower(format, index);
+            return result && `${result.words} ${result.tier}`;
+        };
+
+        it("superpowers: measured from the nearer mark", () => {
+            const results = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => missed(both, superpowersGameFormat, i));
+            expect(results).to.deep.equal([
+                undefined,
+                undefined,
+                "1 superpower",
+                "2 superpower",
+                "3 superpower",
+                "1 power",
+                "2 power",
+                "3 power",
+                "3 power", // the end marker isn't a word
+            ]);
+        });
+        it("agrees with the points for every word", () => {
+            for (let i = 0; i <= 8; i++) {
+                const points: number = both.getPointsAtPosition(superpowersGameFormat, i);
+                const tier: string | undefined = both.getMissedPower(superpowersGameFormat, i)?.tier;
+                expect(tier).to.equal(points === 20 ? undefined : points === 15 ? "superpower" : "power");
+            }
+        });
+        it("one power", () => {
+            const tossup: Tossup = new Tossup("a b (*) c d", "Answer");
+            expect([0, 1, 2, 3, 4].map((i) => missed(tossup, powersGameFormat, i))).to.deep.equal([
+                undefined,
+                undefined,
+                "1 power",
+                "2 power",
+                "2 power",
+            ]);
+        });
+        it("nothing to miss", () => {
+            // No mark in this tossup, no powers in the format, or the mark at the very end
+            expect(missed(new Tossup("a b c", "Answer"), powersGameFormat, 2)).to.be.undefined;
+            expect(missed(new Tossup("a (*) b c", "Answer"), { ...noPowersGameFormat, powers: [] }, 2)).to.be.undefined;
+            expect(missed(new Tossup("a b c (*)", "Answer"), powersGameFormat, 3)).to.be.undefined;
+            // Only a power mark in a superpower format: a power was the most it could give
+            expect(missed(new Tossup("a b (*) c", "Answer"), superpowersGameFormat, 1)).to.be.undefined;
+        });
+    });
     describe("formattedQuestionText", () => {
         // Most of these tests are handled by FormattedTextParserTests, so just test that it's hooked up to it and that
         // we include the end character

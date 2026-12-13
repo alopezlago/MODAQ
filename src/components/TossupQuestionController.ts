@@ -13,6 +13,7 @@ import { ITossupAnswerEvent } from "../state/Events";
 import * as PlayerUtils from "../state/PlayerUtils";
 import * as GameFormats from "../state/GameFormats";
 import { logReadAlong } from "../speech/ReadAlongLog";
+import { buildReadingLayout } from "./ClueLines";
 
 /**
  * The point value of an incorrect buzz at this word. Buzzing at the end of the question never costs points. In
@@ -153,6 +154,60 @@ export function getWordsForReaderFollower(tossup: Tossup, gameFormat: IGameForma
         .getWords(gameFormat)
         .filter((word: ITossupWord) => word.canBuzzOn && !word.isLastWord)
         .map((word) => word.word.map((segment) => segment.text).join(""));
+}
+
+/**
+ * The 0-based buzzable word index of the first word after the tossup's power marker (typically `(*)`), or undefined
+ * if the tossup or format has no power marker.
+ */
+export function getPowerMarkIndex(tossup: Tossup, gameFormat: IGameFormat): number | undefined {
+    if (gameFormat.powers.length === 0) {
+        return undefined;
+    }
+
+    const words: ITossupWord[] = tossup.getWords(gameFormat);
+    // Use the last power marker in the format (standard `(*)` in both 15/10/-5 and 20/15/10/-5)
+    const marker: string = gameFormat.powers[gameFormat.powers.length - 1].marker.trim();
+    if (marker === "") {
+        return undefined;
+    }
+
+    for (const word of words) {
+        if (word.canBuzzOn) {
+            continue;
+        }
+
+        const text: string = word.word.reduce((result, segment) => result + segment.text, "").trim();
+        if (text.startsWith(marker)) {
+            const index: number = word.textIndex - word.nonWordIndex;
+            return index > 0 ? index : undefined;
+        }
+    }
+
+    return undefined;
+}
+
+/**
+ * 0-based buzzable word indexes covered by pronunciation guides on this tossup (honoring packet anchors when present,
+ * otherwise matching the layout's guide coverage).
+ */
+export function getGuidedWordIndexes(tossup: Tossup, gameFormat: IGameFormat): number[] {
+    const layout = buildReadingLayout(
+        tossup.getWords(gameFormat),
+        gameFormat.powers.map((power) => power.marker)
+    );
+    const indexes: number[] = [];
+    for (const unit of layout.units) {
+        if (unit.kind !== "guided") {
+            continue;
+        }
+        unit.words.forEach((word, i) => {
+            if (word.canBuzzOn && !word.isLastWord && unit.anchored[i]) {
+                indexes.push(word.wordIndex);
+            }
+        });
+    }
+    return indexes;
 }
 
 /**
@@ -538,7 +593,9 @@ export function recordPlayerPadBuzz(appState: AppState, playerIndex: number, isC
     }
 
     const before: IPlayerBuzzState = getPlayerBuzzState(appState, player);
-    if (!toggleTossupBuzz(appState, player, wordIndex, isCorrect)) {
+    const isPositionAssumed: boolean =
+        uiState.buzzPointPlacement == undefined && !uiState.trackReaderWithMicrophone && uiState.selectedWordIndex < 0;
+    if (!toggleTossupBuzz(appState, player, wordIndex, isCorrect, isPositionAssumed)) {
         return false;
     }
 
@@ -696,7 +753,13 @@ export function getPlayerPadBuzzPosition(appState: AppState): number {
 
 // Adds the player's correct or wrong buzz at the word, or removes it if the player already has that kind of buzz
 // on this tossup. Returns whether the buzz could be recorded.
-function toggleTossupBuzz(appState: AppState, player: Player, wordIndex: number, isCorrect: boolean): boolean {
+function toggleTossupBuzz(
+    appState: AppState,
+    player: Player,
+    wordIndex: number,
+    isCorrect: boolean,
+    isPositionAssumed: boolean
+): boolean {
     const uiState: UIState = appState.uiState;
     const cycle: Cycle | undefined = appState.activeGame.cycles[uiState.cycleIndex];
     const tossupIndex: number = appState.activeGame.getTossupIndex(uiState.cycleIndex);
@@ -730,6 +793,8 @@ function toggleTossupBuzz(appState: AppState, player: Player, wordIndex: number,
                     player,
                     position: wordIndex,
                     points: tossup.getPointsAtPosition(gameFormat, wordIndex),
+                    // Left out otherwise: the marker is saved with the game
+                    ...(isPositionAssumed ? { isPositionAssumed } : {}),
                 },
                 tossupIndex,
                 gameFormat,

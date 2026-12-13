@@ -51,6 +51,9 @@ export interface IReaderFollowerCallbacks {
 
     /** Optional diagnostics: the latest transcript heard from the microphone. */
     onTranscript?(transcript: string): void;
+
+    /** Optional: finalized words of a completed utterance, alongside the aligner's position at the end of it. */
+    onFinalWords?(words: string[], position: number): void;
 }
 
 // Use the local recognizer rather than the browser's: from the start in Brave (its SpeechRecognition has no service
@@ -273,6 +276,10 @@ export class ReaderFollower {
                     this.callbacks.onBuzzResolutionWord(word);
                 }
             }
+        }
+
+        if (isFinal && this.callbacks.onFinalWords != undefined && words.length > 0) {
+            this.callbacks.onFinalWords(words, newPosition);
         }
     }
 }

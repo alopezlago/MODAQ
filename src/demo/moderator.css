@@ -1998,6 +1998,62 @@ a.kx-crumb:hover {
     font-weight: 500;
     vertical-align: middle;
 }
+.mod-scorecard .sc-private {
+    margin-left: 6px;
+    font-size: 0.78rem;
+    font-weight: 400;
+    color: var(--m-muted, #605e5c);
+}
+.mod-scorecard .sc-empty {
+    margin: 2px 0 0;
+    font-size: 0.85rem;
+    color: var(--m-muted, #605e5c);
+}
+.mod-scorecard .sc-tip {
+    text-decoration: underline dotted var(--m-line-strong, #c8c6c4);
+    text-underline-offset: 3px;
+    cursor: help;
+}
+.mod-scorecard .sc-clear {
+    font-size: 0.8rem;
+    color: var(--m-muted, #605e5c);
+}
+.mod-scorecard .sc-highlights {
+    list-style: none;
+    margin: 8px 0 4px;
+    padding: 8px 10px;
+    border: 1px solid var(--m-line, #e1dfdd);
+    border-radius: 6px;
+    background: var(--m-surface, #fff);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.mod-scorecard .sc-hl {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    font-size: 0.88rem;
+}
+.mod-scorecard .sc-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    align-self: center;
+    background: var(--m-muted-2, #888);
+}
+.mod-scorecard .sc-hl-good .sc-dot {
+    background: var(--m-ok, #107c10);
+}
+.mod-scorecard .sc-hl-warn .sc-dot {
+    background: var(--m-warn-line, #c19c00);
+}
+.mod-scorecard .sc-hl-info .sc-dot {
+    background: var(--m-accent, #0078d4);
+}
 .mod-scorecard h4 {
     margin: 12px 0 4px;
     font-size: 0.85rem;
@@ -3192,6 +3248,68 @@ a.kx-crumb:hover {
     .kx-said-card.kx-said-latest {
         animation: none;
     }
+}
+
+/* A tossup's note to players, above the question: shown to them only once the
+   moderator says so (PlayerNotePrompt). */
+.kx-pnote {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    margin: 0 0 10px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--m-warn-line, #c19c00);
+    background: var(--m-warn-bg, #fff4ce);
+    color: var(--m-text, #201f1e);
+    font-size: 14px;
+}
+.kx-pnote.kx-pnote-on {
+    border-color: var(--m-ok-line, #107c10);
+    background: var(--m-ok-bg, #dff6dd);
+}
+.kx-pnote.kx-pnote-off {
+    border-color: var(--m-line, #e1dfdd);
+    background: transparent;
+}
+.kx-pnote-label {
+    color: var(--m-muted, #605e5c);
+}
+.kx-pnote-text {
+    min-width: 0;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+.kx-pnote-off .kx-pnote-text {
+    font-weight: 400;
+}
+.kx-pnote-error {
+    color: var(--m-bad, #a4262c);
+}
+.kx-pnote-buttons {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
+}
+.kx-pnote-buttons button {
+    padding: 4px 10px;
+    border: 1px solid var(--m-control-line, #8a8886);
+    border-radius: 6px;
+    background: var(--m-surface, #fff);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.kx-pnote-buttons button:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+.kx-pnote-buttons .kx-pnote-show {
+    border-color: transparent;
+    background: var(--m-accent-fill, #0078d4);
+    color: #fff;
+    font-weight: 600;
 }
 
 /* The floor's answer box as they type it. Dashed and pale, so it never reads

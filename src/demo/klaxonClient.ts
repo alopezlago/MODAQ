@@ -191,6 +191,9 @@ export interface IPublicRoomState {
     ended?: { at: number; by: string | null } | null;
     // A tournament director correcting a finished game: what it writes back to.
     correction?: { room: string; round: string; roomName: string } | null;
+    // Whether players are shown a tossup's note to players, and the one on their screens now (see PlayerNotePrompt).
+    playerNotes?: boolean;
+    playerNote?: { question: number; text: string } | null;
 }
 
 export type WithdrawMode = "free" | "none" | "typed" | "rationed";

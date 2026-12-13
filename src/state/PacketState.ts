@@ -136,6 +136,37 @@ export class Tossup implements IQuestion {
         return 10;
     }
 
+    /**
+     * The power a correct buzz at this word just missed, and by how many words: the first word after the mark is 1. With
+     * superpowers, a buzz after both marks is measured from the nearer one (power). Undefined when the buzz earned the
+     * most this tossup had to give, or the tossup or the format has no powers.
+     */
+    public getMissedPower(format: IGameFormat, wordIndex: number): IMissedPower | undefined {
+        const words: ITossupWord[] = this.getWords(format);
+        const texts: string[] = words.map((word) => word.word.reduce((result, text) => result + text.text, "").trim());
+        // The end of question marker can be buzzed on, but it isn't a word anyone heard
+        const wordCount: number = words.filter((word) => word.canBuzzOn).length - 1;
+
+        let missed: IMissedPower | undefined = undefined;
+        let markerIndex = 0;
+        for (let i = 0; i < format.powers.length; i++) {
+            const marker: string = format.powers[i].marker.trim();
+            const index: number = texts.findIndex((text, j) => j >= markerIndex && text.startsWith(marker));
+            if (index === -1) {
+                continue;
+            }
+
+            markerIndex = index;
+            const wordsInPower: number = words.slice(0, index).filter((word) => word.canBuzzOn).length;
+            const wordsLate: number = Math.min(wordIndex + 1, wordCount) - wordsInPower;
+            if (wordsLate > 0) {
+                missed = { tier: i < format.powers.length - 1 ? "superpower" : "power", words: wordsLate };
+            }
+        }
+
+        return missed;
+    }
+
     public getWords(format: IGameFormat): ITossupWord[] {
         const formattedTexts: IFormattedText[][] = this.formattedQuestionText(format);
         const words: ITossupWord[] = [];
@@ -222,6 +253,11 @@ export function getBonusWords(text: string, format: IGameFormat): IFormattedText
     return FormattedTextParser.parseFormattedText(text, {
         pronunciationGuideMarkers: format.pronunciationGuideMarkers,
     });
+}
+
+export interface IMissedPower {
+    tier: "power" | "superpower";
+    words: number;
 }
 
 export type ITossupWord = IBuzzableTossupWord | INonbuzzableTossupWord;
