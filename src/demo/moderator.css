@@ -4189,3 +4189,11 @@ body.modaq-focus .mod-side:has(.klaxon-phase.buzzed) .klaxon-controls {
 .klaxon-join-requests .kjr-add { font-weight: 600; }
 .klaxon-join-requests .kjr-note { margin: 6px 0 0; font-size: .85rem; }
 :root[data-theme="dark"] .klaxon-join-requests { background: #3a2c12; color: #f3d9a4; border-color: #e8b04c; }
+
+/* An in-person team's phone said "We're in the room" (Klaxon's Gameday). */
+.lobby-team-here {
+    margin: 0 0 4px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--m-ok, #0b6a0b);
+}

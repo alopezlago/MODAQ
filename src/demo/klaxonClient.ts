@@ -194,6 +194,8 @@ export interface IPublicRoomState {
     // Whether players are shown a tossup's note to players, and the one on their screens now (see PlayerNotePrompt).
     playerNotes?: boolean;
     playerNote?: { question: number; text: string } | null;
+    // Teams whose phones said "We're in the room" (in-person tournaments).
+    teamsHere?: string[];
 }
 
 export type WithdrawMode = "free" | "none" | "typed" | "rationed";

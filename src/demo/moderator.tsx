@@ -2365,6 +2365,8 @@ function TeamLobby(props: {
 
     const players = (roomState?.members ?? []).filter((m) => m.role === "player");
     const connected = players.filter((m) => m.connected);
+    // In-person tournaments: the teams whose phones said "We're in the room".
+    const teamsHere = new Set((roomState?.teamsHere ?? []).map(normName));
 
     const teamNames = [teamA.trim(), teamB.trim()].filter((n) => n !== "");
     const namesReady = teamNames.length === 2 && normName(teamA) !== normName(teamB);
@@ -2511,6 +2513,9 @@ function TeamLobby(props: {
                                         <h3>
                                             {l.name} <span className="muted-count">({count} playing)</span>
                                         </h3>
+                                        {teamsHere.has(normName(l.name)) && (
+                                            <p className="lobby-team-here">Team phone: in the room</p>
+                                        )}
                                         {l.rows.length === 0 ? (
                                             <p className="hint">Nobody on this team yet.</p>
                                         ) : (
