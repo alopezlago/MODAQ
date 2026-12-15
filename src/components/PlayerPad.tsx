@@ -94,7 +94,7 @@ export const PlayerPad = observer(function PlayerPad(props: IPlayerPadProps): JS
         shortcut: keys[index] != undefined ? keyLabel(keys[index]) : undefined,
         ...TossupQuestionController.getPlayerBuzzState(appState, player),
     }));
-    // Klaxon's buzz queue says who has the buzzer; their seat is marked, and C/W act on them
+    // Klaxon's buzz queue says who buzzed in; their seat is marked, and C/W act on them
     const buzzedInIndex: number = TossupQuestionController.getBuzzedInPlayerIndex(appState);
     const buzzedInName: string | undefined = buzzedInIndex >= 0 ? players[buzzedInIndex].name : undefined;
     // Everyone is their own team (a shootout): a team name over each seat would only repeat it
@@ -324,7 +324,7 @@ function AnchoredPad(props: {
         );
     }, [wordIndex, compact, element]);
 
-    // After every render: the word may have moved, and the pad's contents (who has the buzzer) its size
+    // After every render: the word may have moved, and the pad's contents (who buzzed in) its size
     React.useLayoutEffect(place);
 
     React.useEffect(() => {
@@ -543,7 +543,7 @@ function PlayerPadLine(props: IPlayerPadSeatProps): JSX.Element {
 }
 
 // Someone who isn't in the game at this tossup. ✓ and ✗ put them in (from the tossup chosen under "in from", tossup
-// 1 unless the reader picked another) and record the buzz. Whoever has the buzzer gets the C and W keys.
+// 1 unless the reader picked another) and record the buzz. Whoever buzzed in gets the C and W keys.
 function OutOfGameLine(props: {
     appState: AppState;
     classes: IPlayerPadClassNames;
@@ -616,10 +616,10 @@ interface IPlayerPadSeatProps {
     /** The player's team already buzzed wrong on this tossup */
     isTeamOut: boolean;
 
-    /** The host (Klaxon) says this player has the buzzer */
+    /** The host (Klaxon) says this player buzzed in */
     hasBuzzer: boolean;
 
-    /** The keys that mark whoever has the buzzer */
+    /** The keys that mark whoever buzzed in */
     buzzedInKeys: IBuzzedInKeys;
 }
 

@@ -1165,6 +1165,18 @@ export function BuzzPanel(props: {
     // Keyboard shortcuts, saved with MODAQ's device settings). Read at each
     // press, so a change applies at once. A player's key in a live tossup is
     // taken first by MODAQ (capture phase) and never reaches this.
+    // An accidental buzz. In a shootout it is ONE player's buzz: it comes out of
+    // the queue with nothing charged, they can buzz again, and anyone queued
+    // behind keeps their place. Elsewhere it clears the buzzer, as it always has.
+    const accidental = React.useRef<() => void>(() => client.resetBuzzer());
+    accidental.current = () => {
+        const head = state?.shootout != undefined ? state?.queue?.[0] : undefined;
+        if (head != undefined) {
+            client.accidentalBuzz(head.playerId);
+        } else {
+            client.resetBuzzer();
+        }
+    };
     React.useEffect(() => {
         const onKey = (event: KeyboardEvent): void => {
             if (event.repeat || isTextEntry(event.target)) {
@@ -1177,7 +1189,7 @@ export function BuzzPanel(props: {
             const actions = resolveShortcuts(loadDeviceSettings()?.moderatorShortcuts).actions;
             if (chord === actions.resetBuzzer) {
                 event.preventDefault();
-                client.resetBuzzer();
+                accidental.current();
             } else if (chord === actions.bonusTimer) {
                 event.preventDefault();
                 startTimer();
@@ -1417,7 +1429,7 @@ export function BuzzPanel(props: {
         </div>
     );
 
-    // Who has the buzz, big: the player's name on its own line, the team under
+    // Who buzzed in, big: the player's name on its own line, the team under
     // it. A new buzz pops the card and flashes the window's edges (in the page
     // margin, never over the question), so a reader with eyes on the text
     // still catches it.
@@ -1473,8 +1485,8 @@ export function BuzzPanel(props: {
                     setShowAnswerMsg(
                         errorText(res.error, {
                             nothing_typed: "Nothing typed yet.",
-                            not_open: "No one has the buzz.",
-                            no_player: "No one has the buzz.",
+                            not_open: "No one has buzzed in.",
+                            no_player: "No one has buzzed in.",
                         })
                     );
                     setTimeout(() => setShowAnswerMsg(""), 2500);
@@ -1681,9 +1693,9 @@ export function BuzzPanel(props: {
 
                 <div className={"klaxon-controls ks-controls" + (queueMode ? "" : " ks-two")}>
                     <button
-                        onClick={() => client.resetBuzzer()}
+                        onClick={() => accidental.current()}
                         disabled={!buzzed}
-                        title={`Accidental buzz (${resetKey}). Clears without scoring.`}
+                        title={`Accidental buzz (${resetKey}): takes back ${queue[0] != undefined ? `${queue[0].name}'s` : "the"} buzz with no penalty, and they can buzz in again. Anyone queued behind keeps their place.`}
                     >
                         Accidental <kbd>{resetKey}</kbd>
                     </button>

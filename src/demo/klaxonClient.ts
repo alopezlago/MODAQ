@@ -138,6 +138,8 @@ export interface IPublicRoomState {
     code: string;
     name: string;
     tournamentCode: string | null;
+    // A Klaxon festivus day's room (what's on in it); absent everywhere else.
+    festivus?: { now: { round: string; kind: string } | null } | null;
     phase: "open" | "locked";
     cycleNo: number;
     // Which game of the room this is (Next game counts up); 1 when never moved on.
@@ -213,7 +215,9 @@ export interface IShootoutSession {
     scoring: { scheme: string; bonuses: boolean };
     // `source`: the tournament round a packet is read from (a shootout
     // tournament); otherwise it is stored under its own id.
-    packets: { id: string; name: string; tossups: number; bonuses: number; source?: string }[];
+    // `scheme`: this packet's own scoring, where packets differ (a Klaxon
+    // festivus day); `dayScheme` is Klaxon's bookkeeping, sent back as it came.
+    packets: { id: string; name: string; tossups: number; bonuses: number; source?: string; scheme?: string; dayScheme?: string }[];
     current: string | null; // id of the packet being read
     currentIndex: number; // its place in `packets`, -1 before the first
 }
@@ -749,6 +753,12 @@ export class KlaxonClient {
     public resetBuzzer(judged = false, wrong = false): void {
         // `wrong`: the ruling was a wrong answer, so the server locks that player's team out of the tossup at once
         this.socket?.emit("reader_action", { action: "reset_buzzer", judged, wrong });
+    }
+
+    // The moderator calls a buzz accidental: Klaxon takes it out of the queue
+    // with nothing charged, and the player may buzz again.
+    public accidentalBuzz(playerId: string): void {
+        this.socket?.emit("reader_action", { action: "accidental_buzz", playerId });
     }
 
     public nextBuzz(): void {

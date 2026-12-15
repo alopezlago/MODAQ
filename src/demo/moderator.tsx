@@ -4974,8 +4974,10 @@ function ShootoutReading(props: {
     const index = session?.currentIndex ?? -1;
     const packets = session?.packets ?? [];
     const next = packets[index + 1];
-    const scheme = session?.scoring.scheme ?? "15/10/-5";
+    // A packet can have its own scoring (a festivus day, where packets differ).
+    const scheme = packets[index]?.scheme ?? session?.scoring.scheme ?? "15/10/-5";
     const withBonuses = session?.scoring.bonuses === true;
+    const festivus = roomState?.festivus != undefined;
     // The format follows the packet on screen, so a 23-question round is read as
     // 23 questions.
     const currentTossups = packets[index]?.tossups ?? 0;
@@ -5236,10 +5238,12 @@ function ShootoutReading(props: {
         if (!session) return;
         setBusy("scheme");
         try {
-            await client.massinger({
-                action: "shootout_session",
-                session: { ...session, scoring: { ...session.scoring, scheme: next } },
-            });
+            // A festivus day scores packet by packet: the change is the packet on screen's.
+            const changed =
+                festivus && index >= 0
+                    ? { ...session, packets: session.packets.map((p, i) => (i === index ? { ...p, scheme: next } : p)) }
+                    : { ...session, scoring: { ...session.scoring, scheme: next } };
+            await client.massinger({ action: "shootout_session", session: changed });
         } finally {
             setBusy("");
         }
@@ -5301,11 +5305,11 @@ function ShootoutReading(props: {
                     >
                         Export all rounds for buzzpoints ⤓
                     </button>
-                    {!roomState?.tournamentCode && (
+                    {(!roomState?.tournamentCode || festivus) && (
                         <select
                             className="so-jump"
                             aria-label="Scoring"
-                            title="Changes apply to the game on screen."
+                            title={festivus ? "This packet's points. Changes apply to the game on screen." : "Changes apply to the game on screen."}
                             value={scheme ?? "15/10/-5"}
                             disabled={busy !== "" || session == undefined}
                             onChange={(e) => void setScheme(e.target.value)}

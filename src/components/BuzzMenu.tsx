@@ -96,7 +96,7 @@ export const BuzzMenu = observer(function BuzzMenu(props: IBuzzMenuProps) {
                 // the roster for a name they already have. The regular per-team listing is untouched below, and
                 // the number-key shortcuts still belong to it.
                 const waiting: number = Math.max(0, hostQueueCount - 1);
-                // Whoever has the buzzer can always be given it. If they aren't in MODAQ's lineup (benched at the
+                // Whoever buzzed in can always be given it. If they aren't in MODAQ's lineup (benched at the
                 // start, joined the room late, or not on the roster at all), picking them puts them in the game.
                 const buzzedInTeam: string | undefined =
                     buzzedIn != undefined ? matchTeamName(teamNames, buzzedIn.teamName) : undefined;
@@ -446,7 +446,7 @@ function buildPlayerMenuItem(
             key: topLevelKey,
             id: numbered ? TossupQuestionController.getBuzzMenuPlayerElementId(globalIndex) : undefined,
             text: numbered && globalIndex < 9 ? `${globalIndex + 1}. ${player.name}` : player.name,
-            // Right-aligned, so the name still reads straight down the menu: the player who has the buzzer, or one
+            // Right-aligned, so the name still reads straight down the menu: the player who buzzed in, or one
             // who has already answered this tossup and cannot have it again.
             secondaryText: emphasize ? "buzzed in" : alreadyBuzzed,
             title: alreadyBuzzed != undefined ? `${player.name} already buzzed on this tossup (${alreadyBuzzed})` : undefined,

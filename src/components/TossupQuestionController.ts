@@ -618,9 +618,9 @@ export function recordPlayerPadBuzz(appState: AppState, playerIndex: number, isC
 }
 
 /**
- * The pad index of the player the host says has the buzzer (Klaxon's buzz queue), or -1 when there isn't one or
+ * The pad index of the player the host says buzzed in (Klaxon's buzz queue), or -1 when there isn't one or
  * they aren't in the game. A shootout can have twenty players and only eight number keys, so C and W act on
- * whoever has the buzzer instead.
+ * whoever buzzed in instead.
  */
 export function getBuzzedInPlayerIndex(appState: AppState): number {
     const buzzedIn: { name: string; teamName: string } | undefined = appState.uiState.buzzedInPlayer;
@@ -654,7 +654,7 @@ export interface IOutOfGamePlayer {
     name: string;
     teamName: string;
 
-    /** The host (Klaxon) says they have the buzzer */
+    /** The host (Klaxon) says they buzzed in */
     hasBuzzer: boolean;
 }
 
@@ -700,7 +700,7 @@ export function getOutOfGamePlayers(appState: AppState): IOutOfGamePlayer[] {
         out.push({ name: buzzedIn.name.trim(), teamName: buzzedInTeam, hasBuzzer: true });
     }
 
-    // Whoever has the buzzer first
+    // Whoever buzzed in first
     return out.sort((a, b) => Number(b.hasBuzzer) - Number(a.hasBuzzer));
 }
 
