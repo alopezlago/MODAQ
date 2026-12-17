@@ -644,7 +644,7 @@ export class Cycle implements ICycle {
         this.updateIfNeeded();
     }
 
-    private removePlayerBuzzes(player: IPlayer): void {
+    public removePlayerBuzzes(player: IPlayer): void {
         this.removeBuzzes((event) => PlayerUtils.playersEqual(player, event.marker.player));
 
         this.tossupProtests = this.tossupProtests?.filter((protest) => protest.teamName !== player.teamName);
