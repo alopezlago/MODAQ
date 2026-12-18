@@ -138,8 +138,12 @@ export interface IPublicRoomState {
     code: string;
     name: string;
     tournamentCode: string | null;
-    // A Klaxon festivus day's room (what's on in it); absent everywhere else.
-    festivus?: { now: { round: string; kind: string } | null } | null;
+    // A Klaxon festivus day's room (what's on in it, and the shelf of packets
+    // other moderators shared); absent everywhere else.
+    festivus?: {
+        now: { round: string; kind: string } | null;
+        shelf?: { round: string; room: string; roomName?: string; here: boolean }[];
+    } | null;
     phase: "open" | "locked";
     cycleNo: number;
     // Which game of the room this is (Next game counts up); 1 when never moved on.
@@ -996,7 +1000,17 @@ export const KlaxonApi = {
     requestAccess(tcode: string): Promise<{ status: string }> {
         return rest("POST", `/api/tournaments/${tcode}/access`, { sessionToken: sessionToken() });
     },
-    savePacket(code: string, token: string | null, round: string, packet: unknown, source?: string): Promise<{ round: string }> {
+    // A festivus day's shelf: share a packet this room has (or stop), or take
+    // one another room shared onto this room's list.
+    festivusShare(code: string, token: string | null, round: string, on: boolean): Promise<{ ok?: boolean; error?: string }> {
+        return rest("POST", `/api/rooms/${code}/festivus/share`, { token, sessionToken: sessionToken(), round, on });
+    },
+    festivusTake(code: string, token: string | null, round: string): Promise<{ ok?: boolean; id?: string; error?: string }> {
+        return rest("POST", `/api/rooms/${code}/festivus/take`, { token, sessionToken: sessionToken(), round });
+    },
+    // `festivusRound`: in a festivus room, the day's name for the packet (the
+    // stored `round` can be a file-safe copy of it).
+    savePacket(code: string, token: string | null, round: string, packet: unknown, source?: string): Promise<{ round: string; festivusRound?: string }> {
         return rest("POST", `/api/rooms/${code}/packets`, { token, sessionToken: sessionToken(), round, packet, source });
     },
     saveExport(

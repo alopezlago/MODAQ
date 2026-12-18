@@ -4197,3 +4197,28 @@ body.modaq-focus .mod-side:has(.klaxon-phase.buzzed) .klaxon-controls {
     font-weight: 600;
     color: var(--m-ok, #0b6a0b);
 }
+
+/* A festivus room's packets: its own, the shelf, a file of its own. */
+.fv-packets {
+    max-width: 720px;
+}
+.fv-packets h3 + .hint {
+    margin: 0 0 6px;
+}
+.fv-packets h3:not(:first-child) {
+    margin-top: 14px;
+}
+.fv-packets li button + button {
+    margin-left: -4px;
+}
+.fv-own-name,
+.fv-own-share {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 6px 0;
+}
+.fv-own-name input {
+    flex: 1;
+    max-width: 24em;
+}

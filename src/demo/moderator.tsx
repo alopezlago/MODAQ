@@ -4818,6 +4818,46 @@ function TournamentShootoutSetup(props: {
         }
     };
 
+    // A festivus room is set up by the day: what's here is nothing with a
+    // file yet. The moderator brings their own, or reads one another room shared.
+    if (roomState?.festivus) {
+        const now = roomState.festivus.now;
+        const sessionPackets = roomState.shootout?.session?.packets ?? [];
+        return (
+            <div className="mod-shell">
+                <div className="mod-main">
+                    <div className="mod-center mod-setup so-setup">
+                        <h1>{tournament?.name ?? roomState.name ?? "Festivus"}</h1>
+                        <p className="hint">
+                            {now?.kind === "text"
+                                ? `${now.round} is on now here. Its file isn't in yet: add it below.`
+                                : "Nothing to read here yet. Add your packet, or read one another room shared."}
+                        </p>
+                        <FestivusPackets
+                            code={code}
+                            client={client}
+                            roomState={roomState}
+                            packets={sessionPackets}
+                            currentId={null}
+                            played={new Set()}
+                            busy={saving}
+                            onRead={(id) => {
+                                setSaving(true);
+                                void client
+                                    .massinger({ action: "shootout_current", packet: id })
+                                    .then(() => onDone())
+                                    .finally(() => setSaving(false));
+                            }}
+                        />
+                    </div>
+                </div>
+                <div className="mod-side">
+                    <BuzzPanel client={client} state={roomState} />
+                </div>
+            </div>
+        );
+    }
+
     const link = `${location.origin}/${code}`;
     const withdrawLabel = WITHDRAW_CHOICES.find((c) => c.value === withdraw)?.label ?? withdraw;
     return (
@@ -4905,6 +4945,168 @@ function TournamentShootoutSetup(props: {
             <div className="mod-side">
                 <BuzzPanel client={client} state={roomState} />
             </div>
+        </div>
+    );
+}
+
+// A festivus day's packets, for one room's moderator: the room's own (read
+// any of them), its own file brought in (the author is often the one reading),
+// and the shelf, where moderators share a packet for any other room to read.
+function FestivusPackets(props: {
+    code: string;
+    client: KlaxonClient;
+    roomState: IPublicRoomState | undefined;
+    packets: IShootoutSession["packets"];
+    currentId: string | null;
+    played: Set<string>;
+    busy: boolean;
+    onRead: (id: string) => void;
+    onClose?: () => void;
+}): JSX.Element {
+    const { code, client, roomState, packets, currentId, played, busy, onRead, onClose } = props;
+    const shelf = roomState?.festivus?.shelf ?? [];
+    const sharedHere = (round: string): boolean => shelf.some((x) => x.round === round && x.room === code);
+    const others = shelf.filter((x) => !x.here);
+    // The packet on now here, when the day names it but its file hasn't come:
+    // a file brought in takes that name, so every room scheduled for it gets it.
+    const now = roomState?.festivus?.now;
+    const waiting = now && now.kind === "text" && !packets.some((p) => p.name === now.round) ? now.round : "";
+    const [name, setName] = React.useState("");
+    const [share, setShare] = React.useState(true);
+    const [msg, setMsg] = React.useState("");
+    const [working, setWorking] = React.useState("");
+    // The packet to open once the room's list has it (the server adds it).
+    const [pending, setPending] = React.useState<string | null>(null);
+    React.useEffect(() => {
+        if (pending && packets.some((p) => p.id === pending)) {
+            setPending(null);
+            onRead(pending);
+            onClose?.();
+        }
+    }, [pending, packets, onRead, onClose]);
+
+    const toggleShare = async (round: string, on: boolean): Promise<void> => {
+        setMsg("");
+        const r = await KlaxonApi.festivusShare(code, client.token, round, on).catch((e: Error) => ({ error: e.message }));
+        if (r.error) setMsg(`Couldn't change it: ${r.error}`);
+    };
+    const take = async (round: string): Promise<void> => {
+        setWorking(round);
+        setMsg("");
+        try {
+            const r = await KlaxonApi.festivusTake(code, client.token, round);
+            if (r.error || !r.id) throw new Error(r.error || "not shared");
+            setPending(r.id);
+        } catch (e) {
+            setMsg(`Couldn't get ${round}: ${(e as Error).message}`);
+        } finally {
+            setWorking("");
+        }
+    };
+    const onFiles = async (files: File[]): Promise<void> => {
+        const file = files[0];
+        if (!file) return;
+        const round = (name.trim() || waiting || fileStem(file)).replace(/\s+/g, " ").slice(0, 60);
+        setWorking("file");
+        setMsg("Reading…");
+        try {
+            const { packet } = await readPacketFile(file, (text) => setMsg(text));
+            setMsg("Saving…");
+            const saved = await KlaxonApi.savePacket(code, client.token, round, packet, file.name);
+            const named = saved.festivusRound ?? saved.round;
+            if (share) {
+                const r = await KlaxonApi.festivusShare(code, client.token, named, true).catch((e: Error) => ({ error: e.message }));
+                if (r.error) throw new Error(`Saved, but not shared: ${r.error}`);
+            }
+            setMsg("");
+            setPending(packetIdForRound(named));
+        } catch (e) {
+            setMsg((e as Error).message);
+        } finally {
+            setWorking("");
+        }
+    };
+
+    return (
+        <div className="mod-prev fv-packets" role="dialog" aria-label="Packets">
+            <h3>This room&apos;s packets</h3>
+            {packets.length === 0 ? (
+                <p className="hint">None with a file yet.</p>
+            ) : (
+                <ul>
+                    {packets.map((p) => (
+                        <li key={p.id}>
+                            <span className="mod-prev-label">
+                                {p.name}
+                                {p.id === currentId ? " · reading now" : played.has(p.id) ? " · read" : ""}
+                            </span>
+                            <span className="mod-prev-when">{`${p.tossups} tossups`}</span>
+                            <button
+                                onClick={() => void toggleShare(p.name, !sharedHere(p.name))}
+                                title={sharedHere(p.name) ? "Take it off the shelf" : "Let other rooms read it"}
+                            >
+                                {sharedHere(p.name) ? "Stop sharing" : "Share"}
+                            </button>
+                            {p.id !== currentId && (
+                                <button
+                                    disabled={busy}
+                                    onClick={() => {
+                                        onRead(p.id);
+                                        onClose?.();
+                                    }}
+                                >
+                                    Read
+                                </button>
+                            )}
+                        </li>
+                    ))}
+                </ul>
+            )}
+
+            <h3>Shared by other rooms</h3>
+            {others.length === 0 ? (
+                <p className="hint">Nothing yet.</p>
+            ) : (
+                <ul>
+                    {others.map((x) => (
+                        <li key={x.round}>
+                            <span className="mod-prev-label">{x.round}</span>
+                            <span className="mod-prev-when">{`from ${x.roomName || x.room}`}</span>
+                            <button disabled={busy || working !== ""} onClick={() => void take(x.round)}>
+                                {working === x.round ? "Getting it…" : "Read here"}
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+            )}
+
+            <h3>Your own packet</h3>
+            <label className="fv-own-name">
+                Name{" "}
+                <input
+                    type="text"
+                    maxLength={60}
+                    value={name}
+                    placeholder={waiting || "From the file name"}
+                    onChange={(e) => setName(e.target.value)}
+                />
+            </label>
+            <label className="fv-own-share">
+                <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} /> Share it with
+                the other rooms
+            </label>
+            <PacketDrop
+                onFiles={(f) => void onFiles(f)}
+                disabled={working !== ""}
+                title={working === "file" ? "Reading…" : "Drop your packet here"}
+                hint="PDF, Word (.docx) or packet JSON"
+            />
+            {msg && <p className="pk-error so-status">{msg}</p>}
+            {onClose && (
+                <div className="mod-np-actions">
+                    <button onClick={onClose}>Close</button>
+                </div>
+            )}
         </div>
     );
 }
@@ -5137,9 +5339,20 @@ function ShootoutReading(props: {
 
     // Set while the reader is choosing who stays for the next game (a room shootout).
     const [askKeep, setAskKeep] = React.useState<((answer: boolean | null) => void) | null>(null);
+    // A festivus room's packets panel (its own, the shelf, a file of its own).
+    const [showPackets, setShowPackets] = React.useState(false);
+    const readPacketId = React.useCallback(
+        (id: string) => {
+            const at = packetsRef.current.findIndex((p) => p.id === id);
+            if (at >= 0) void startPacket(at);
+        },
+        [startPacket]
+    );
+    const closePackets = React.useCallback(() => setShowPackets(false), []);
     const goNext = async (): Promise<void> => {
         if (!next) {
-            onEditSession();
+            if (festivus) setShowPackets(true);
+            else onEditSession();
             return;
         }
         const current = packets[index];
@@ -5321,7 +5534,11 @@ function ShootoutReading(props: {
                             ))}
                         </select>
                     )}
-                    <button onClick={onEditSession} disabled={busy !== ""}>
+                    <button
+                        onClick={festivus ? () => setShowPackets((v) => !v) : onEditSession}
+                        disabled={busy !== ""}
+                        title={festivus ? "This room's packets, packets other rooms shared, or your own" : undefined}
+                    >
                         {roomState?.tournamentCode ? "Packets" : "Edit session"}
                     </button>
                     {/* The end of the evening, next to the export because that
@@ -5346,6 +5563,19 @@ function ShootoutReading(props: {
                     )}
                 </RoomToolbar>
                 {scorecard.panel}
+                {festivus && showPackets && (
+                    <FestivusPackets
+                        code={code}
+                        client={client}
+                        roomState={roomState}
+                        packets={packets}
+                        currentId={session?.current ?? null}
+                        played={played}
+                        busy={busy !== ""}
+                        onRead={readPacketId}
+                        onClose={closePackets}
+                    />
+                )}
                 {askKeep && (
                     <NextPacketPanel
                         played={hasPlayed(lastGame.current?.args[0])}
