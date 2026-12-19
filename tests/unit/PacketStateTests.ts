@@ -59,6 +59,27 @@ describe("PacketStateTests", () => {
                 "2 power",
             ]);
         });
+        it("words still in power", () => {
+            const left = (tossup: Tossup, format: IGameFormat, index: number): string | undefined => {
+                const result = tossup.getPowerLeft(format, index);
+                return result && `${result.words} ${result.tier}`;
+            };
+            expect([0, 1, 2, 3, 4, 5, 8].map((i) => left(both, superpowersGameFormat, i))).to.deep.equal([
+                "1 superpower",
+                "0 superpower",
+                "2 power",
+                "1 power",
+                "0 power",
+                undefined,
+                undefined,
+            ]);
+            expect([0, 1, 2].map((i) => left(new Tossup("a b (*) c", "Answer"), powersGameFormat, i))).to.deep.equal([
+                "1 power",
+                "0 power",
+                undefined,
+            ]);
+            expect(left(new Tossup("a b c", "Answer"), powersGameFormat, 0)).to.be.undefined;
+        });
         it("nothing to miss", () => {
             // No mark in this tossup, no powers in the format, or the mark at the very end
             expect(missed(new Tossup("a b c", "Answer"), powersGameFormat, 2)).to.be.undefined;

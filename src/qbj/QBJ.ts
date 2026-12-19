@@ -1003,6 +1003,8 @@ function getBuzz(
         team && {
             buzz_position: {
                 word_index: buzz.marker.position,
+                // The moderator never marked a word: this is only the end of the question
+                ...(buzz.marker.isPositionAssumed ? { assumed: true } : {}),
             },
             player: { name: buzz.marker.player.name },
             team,
@@ -1196,6 +1198,7 @@ export interface IMatchQuestionBuzz {
 
 export interface IBuzzPosition {
     word_index: number; // 0-indexed
+    assumed?: boolean; // not part of the QBJ schema
 }
 
 export interface IMatchQuestionBonus {

@@ -398,7 +398,7 @@ function useGameSync(
                 currentQuestion,
                 hasBonuses: hasBonuses !== false,
                 protests: protests ?? [],
-                // For the players' "6 words out of power" (the server drops it unless the room asks for it).
+                // For the players' "6 words out of power" and "3 words still in power" (the server drops it unless the room asks for it).
                 missedPowers: missedPowers ?? [],
                 tossupValues,
                 // Which of a shootout's packets this game is (null elsewhere).

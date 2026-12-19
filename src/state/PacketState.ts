@@ -167,12 +167,32 @@ export class Tossup implements IQuestion {
      * most this tossup had to give, or the tossup or the format has no powers.
      */
     public getMissedPower(format: IGameFormat, wordIndex: number): IMissedPower | undefined {
+        const { marks, wordCount } = this.getPowerMarks(format);
+        // Nearest mark passed: the last one
+        return marks
+            .map((mark) => ({ tier: mark.tier, words: Math.min(wordIndex + 1, wordCount) - mark.wordsBefore }))
+            .filter((missed) => missed.words > 0)
+            .pop();
+    }
+
+    // How many words were still to come before the next mark: 0 on the last word before it
+    public getPowerLeft(format: IGameFormat, wordIndex: number): IMissedPower | undefined {
+        const { marks, wordCount } = this.getPowerMarks(format);
+        return marks
+            .map((mark) => ({ tier: mark.tier, words: mark.wordsBefore - Math.min(wordIndex + 1, wordCount) }))
+            .find((left) => left.words >= 0);
+    }
+
+    private getPowerMarks(format: IGameFormat): {
+        marks: { tier: "power" | "superpower"; wordsBefore: number }[];
+        wordCount: number;
+    } {
         const words: ITossupWord[] = this.getWords(format);
         const texts: string[] = words.map((word) => word.word.reduce((result, text) => result + text.text, "").trim());
         // The end of question marker can be buzzed on, but it isn't a word anyone heard
         const wordCount: number = words.filter((word) => word.canBuzzOn).length - 1;
 
-        let missed: IMissedPower | undefined = undefined;
+        const marks: { tier: "power" | "superpower"; wordsBefore: number }[] = [];
         let markerIndex = 0;
         for (let i = 0; i < format.powers.length; i++) {
             const marker: string = format.powers[i].marker.trim();
@@ -182,14 +202,13 @@ export class Tossup implements IQuestion {
             }
 
             markerIndex = index;
-            const wordsInPower: number = words.slice(0, index).filter((word) => word.canBuzzOn).length;
-            const wordsLate: number = Math.min(wordIndex + 1, wordCount) - wordsInPower;
-            if (wordsLate > 0) {
-                missed = { tier: i < format.powers.length - 1 ? "superpower" : "power", words: wordsLate };
-            }
+            marks.push({
+                tier: i < format.powers.length - 1 ? "superpower" : "power",
+                wordsBefore: words.slice(0, index).filter((word) => word.canBuzzOn).length,
+            });
         }
 
-        return missed;
+        return { marks, wordCount };
     }
 
     public getWords(format: IGameFormat): ITossupWord[] {

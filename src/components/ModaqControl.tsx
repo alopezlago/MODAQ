@@ -729,7 +729,7 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
                             // ...and the questions themselves, for a host that
                             // shows the room what it has already played.
                             const questions: string[] = appState.game.packet.tossups.map((t) => t.question ?? "");
-                            // How far past a power each correct buzz was. Not where the reader never said where the
+                            // How far past a power each correct buzz was, or how much of one was left. Not where the reader never said where the
                             // buzz came: that one only counts as being at the end.
                             const missedPowers: IGameUpdateMissedPower[] = [];
                             appState.game.playableCycles.forEach((cycle, i) => {
@@ -742,12 +742,14 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
                                 ) {
                                     return;
                                 }
-                                const missed = appState.game.packet.tossups[correct.tossupIndex]?.getMissedPower(
+                                const tossup = appState.game.packet.tossups[correct.tossupIndex];
+                                const missed = tossup?.getMissedPower(
                                     appState.game.gameFormat,
                                     correct.marker.position
                                 );
-                                if (missed != undefined) {
-                                    missedPowers.push({ cycle: i + 1, ...missed });
+                                const left = tossup?.getPowerLeft(appState.game.gameFormat, correct.marker.position);
+                                if (missed != undefined || left != undefined) {
+                                    missedPowers.push({ cycle: i + 1, ...missed, left });
                                 }
                             });
                             onGameUpdateRef.current?.(
@@ -971,10 +973,12 @@ export interface ITossupBeingRead {
     isOver: boolean;
 }
 
-// A correct buzz that missed a power, as passed to onGameUpdate
-export interface IGameUpdateMissedPower extends IMissedPower {
+// Where a correct buzz came against the power marks, as passed to onGameUpdate: how far past the last one it missed (if
+// it missed one), and how far before the next (if there was one to come)
+export interface IGameUpdateMissedPower extends Partial<IMissedPower> {
     // The question number in the game, from 1
     cycle: number;
+    left?: IMissedPower;
 }
 
 // A pending protest, as passed to onGameUpdate: everything the room already
@@ -1077,7 +1081,7 @@ export interface IModaqControlProps {
         // Tossups in regulation, from the game's own format: the rest of a
         // longer packet is only read to break a tie.
         regulationTossups?: number,
-        // The correct buzzes that came after a power mark, and by how many words.
+        // The correct buzzes in a tossup with a power mark: how many words after it, or before it.
         missedPowers?: IGameUpdateMissedPower[],
         // What a tossup can be worth, from the most down to the neg (0 for no negs)
         tossupValues?: number[]
