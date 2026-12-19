@@ -854,11 +854,12 @@ export function getPlayerBuzzState(appState: AppState, player: Player): IPlayerB
     const wrongBuzz: ITossupAnswerEvent | undefined = cycle.wrongBuzzes?.find(
         (buzz) => buzz.tossupIndex === tossupIndex && PlayerUtils.playersEqual(buzz.marker.player, player)
     );
+    const playerBuzz: ITossupAnswerEvent | undefined = correctBuzz ?? wrongBuzz;
     return {
         isCorrect: correctBuzz != undefined,
         isWrong: wrongBuzz != undefined,
         buzzPosition: (correctBuzz ?? wrongBuzz)?.marker.position ?? -1,
-        buzzPoints: (correctBuzz ?? wrongBuzz)?.marker.points ?? 0,
+        buzzPoints: playerBuzz == undefined ? 0 : appState.activeGame.getBuzzScore(cycle, playerBuzz),
         hasProtest:
             cycle.tossupProtests != undefined &&
             cycle.tossupProtests.some((protest) => protest.teamName === player.teamName),

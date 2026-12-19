@@ -991,6 +991,7 @@ function getBuzz(
     // like IPNCT neg every player who buzzes early, so their buzzes keep their value.
     let buzzPoints: number = game.getBuzzValue(buzz);
     if (
+        buzz.marker.overridePoints == undefined &&
         buzzPoints === game.gameFormat.negValue &&
         !isFirstBuzz &&
         !GameFormats.negsForEveryWrongBuzz(game.gameFormat)

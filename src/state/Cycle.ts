@@ -82,6 +82,7 @@ export class Cycle implements ICycle {
             removeTossupProtest: action,
             removeWrongBuzz: action,
             setBonusPartAnswer: action,
+            setBuzzPoints: action,
         });
 
         // Using autorun requries checking all the events and could be called multiple times, so just use this method
@@ -626,6 +627,12 @@ export class Cycle implements ICycle {
         this.updateNeg(gameFormat);
         this.removeTossupProtest(player.teamName);
 
+        this.updateIfNeeded();
+    }
+
+    /** Sets what a buzz is worth by hand, or goes back to working it out from the question (undefined) */
+    public setBuzzPoints(buzz: Events.ITossupAnswerEvent, points: number | undefined): void {
+        buzz.marker.overridePoints = points;
         this.updateIfNeeded();
     }
 

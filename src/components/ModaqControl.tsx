@@ -27,6 +27,7 @@ import { ErrataPad } from "./ErrataPad";
 import * as PacketLoaderController from "./PacketLoaderController";
 import * as TossupQuestionController from "./TossupQuestionController";
 import { StateProvider } from "../contexts/StateContext";
+import * as GameFormats from "../state/GameFormats";
 import { IErratum } from "../state/IErratum";
 import { TiebreakerContext, ITiebreakerContextValue, ITiebreakerItem } from "../contexts/TiebreakerContext";
 import { AboveTossupContext } from "../contexts/AboveTossupContext";
@@ -733,7 +734,12 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
                             const missedPowers: IGameUpdateMissedPower[] = [];
                             appState.game.playableCycles.forEach((cycle, i) => {
                                 const correct = cycle.correctBuzz;
-                                if (correct == undefined || correct.marker.isPositionAssumed) {
+                                // Nor where the reader set the points by hand: the mark is what was wrong
+                                if (
+                                    correct == undefined ||
+                                    correct.marker.isPositionAssumed ||
+                                    correct.marker.overridePoints != undefined
+                                ) {
                                     return;
                                 }
                                 const missed = appState.game.packet.tossups[correct.tossupIndex]?.getMissedPower(
@@ -756,7 +762,8 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
                                 appState.game.lastUpdate?.getTime?.(),
                                 // The format the game is actually played under (whatever chose it).
                                 appState.game.gameFormat.regulationTossupCount,
-                                missedPowers
+                                missedPowers,
+                                GameFormats.getTossupValues(appState.game.gameFormat)
                             );
                         } catch {
                             /* a transient inconsistent state shouldn't crash the reader */
@@ -1071,7 +1078,9 @@ export interface IModaqControlProps {
         // longer packet is only read to break a tie.
         regulationTossups?: number,
         // The correct buzzes that came after a power mark, and by how many words.
-        missedPowers?: IGameUpdateMissedPower[]
+        missedPowers?: IGameUpdateMissedPower[],
+        // What a tossup can be worth, from the most down to the neg (0 for no negs)
+        tossupValues?: number[]
     ) => void;
 
     /**

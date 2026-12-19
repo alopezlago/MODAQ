@@ -2,6 +2,7 @@ import * as React from "react";
 import { observer } from "mobx-react-lite";
 
 import * as FormattedTextParser from "../../parser/FormattedTextParser";
+import * as GameFormats from "../../state/GameFormats";
 import * as PlayerUtils from "../../state/PlayerUtils";
 import { Cycle } from "../../state/Cycle";
 import { AppState } from "../../state/AppState";
@@ -287,7 +288,7 @@ function renderPlayerCell(
     // if this is too inefficient (because we check all players for the correct buzz), move to using a map. This means
     // we need existing cells that we can overwrite. From testing, this seems to be fine.
     if (cycle.correctBuzz && PlayerUtils.playersEqual(cycle.correctBuzz.marker.player, player)) {
-        const correctPoints: number = cycle.correctBuzz.marker.points;
+        const correctPoints: number = game.getBuzzScore(cycle, cycle.correctBuzz);
         const answer = getUnformattedAnswer(game, game.packet.tossups[cycle.correctBuzz.tossupIndex].answer);
 
         // We know this exists since we initialized it earlier
@@ -310,7 +311,7 @@ function renderPlayerCell(
             PlayerUtils.playersEqual(buzz.marker.player, player)
         );
         if (wrongBuzz) {
-            const wrongPoints: number = wrongBuzz.marker.points;
+            const wrongPoints: number = game.getBuzzScore(cycle, wrongBuzz);
             const answer = getUnformattedAnswer(game, game.packet.tossups[wrongBuzz.tossupIndex].answer);
 
             // We know this exists since we initialized it earlier
@@ -346,7 +347,7 @@ function renderStatlineRow(
     classNames: IScoresheetClassNames
 ): JSX.Element {
     const statlineCells: JSX.Element[] = [];
-    let allowedTuPoints: number[] = [10];
+    let allowedTuPoints: number[] = [GameFormats.getGetValue(game.gameFormat)];
     if (game.gameFormat.negValue < 0) {
         allowedTuPoints.push(game.gameFormat.negValue);
     }

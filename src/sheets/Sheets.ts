@@ -238,7 +238,12 @@ export async function exportToSheet(appState: AppState, sheetsApi: ISheetsApi = 
 
                 // Most formats only treat the first incorrect buzz as a neg; formats like IPNCT neg every
                 // player who buzzes early
-                if (!isFirstBuzz && points == game.gameFormat.negValue && !negsForEveryWrongBuzz) {
+                if (
+                    buzz.marker.overridePoints == undefined &&
+                    !isFirstBuzz &&
+                    points == game.gameFormat.negValue &&
+                    !negsForEveryWrongBuzz
+                ) {
                     points = 0;
                 }
 

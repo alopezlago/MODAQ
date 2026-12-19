@@ -261,6 +261,34 @@ describe("PacketStateTests", () => {
         });
     });
 
+    describe("custom values", () => {
+        const custom: IGameFormat = {
+            ...GameFormats.ACFGameFormat,
+            powers: [
+                { marker: "(+)", points: 4 },
+                { marker: "(*)", points: 3 },
+            ],
+            getValue: 2,
+            negValue: 0,
+        };
+        const tossup: Tossup = new Tossup("one two (+) three four (*) five six seven", "Answer");
+        it("superpower, power and get", () => {
+            expect([0, 2, 4].map((i) => tossup.getPointsAtPosition(custom, i))).to.deep.equal([4, 3, 2]);
+        });
+        it("no negs", () => {
+            expect(tossup.getPointsAtPosition(custom, 1, false)).to.equal(0);
+        });
+        it("a get without powers", () => {
+            expect(tossup.getPointsAtPosition({ ...custom, powers: [] }, 0)).to.equal(2);
+        });
+        it("a format saved before gets had a value is worth 10", () => {
+            expect(tossup.getPointsAtPosition({ ...custom, getValue: undefined }, 4)).to.equal(10);
+        });
+        it("lists what a tossup can be worth", () => {
+            expect(GameFormats.getTossupValues(custom)).to.deep.equal([4, 3, 2, 0]);
+        });
+    });
+
     describe("getPointsAtPosition", () => {
         it("No powers", () => {
             const tossup: Tossup = new Tossup("This is my question", "Answer");

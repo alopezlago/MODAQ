@@ -1,6 +1,6 @@
 import * as React from "react";
 import { observer } from "mobx-react-lite";
-import { Text } from "@fluentui/react";
+import { IconButton, Text } from "@fluentui/react";
 import { mergeStyleSets, memoizeFunction } from "@fluentui/react";
 
 import { CancelButton } from "../CancelButton";
@@ -23,6 +23,14 @@ export const CycleItem = observer(
         return (
             <div className={classes.eventContainer}>
                 <Text variant="medium">{props.text}</Text>
+                {props.onEdit != undefined && (
+                    <IconButton
+                        iconProps={{ iconName: "Edit" }}
+                        title={props.editTooltip}
+                        ariaLabel={`${props.editTooltip}: ${props.text}`}
+                        onClick={props.onEdit}
+                    />
+                )}
                 {deleteButton}
             </div>
         );
@@ -34,6 +42,8 @@ export const CycleItem = observer(
 export interface ICycleItemProps {
     text: string;
     onDelete?: () => void;
+    onEdit?: () => void;
+    editTooltip?: string;
 }
 
 interface ICycleItemClassNames {

@@ -298,6 +298,24 @@ function getActionSubMenuItems(
     const protestsSection: ICommandBarItemProps = getProtestSubMenuItems(appState, game, uiState);
     items.push(protestsSection);
 
+    const cycleIndex: number = uiState.cycleIndex;
+    items.push({
+        key: "scoringSection",
+        itemType: ContextualMenuItemType.Section,
+        sectionProps: {
+            bottomDivider: true,
+            title: "Scoring",
+            items: [
+                {
+                    key: "fixPoints",
+                    text: "Fix points...",
+                    onClick: () => uiState.dialogState.showFixPointsDialog(cycleIndex),
+                    disabled: (game.cycles[cycleIndex]?.orderedBuzzes.length ?? 0) === 0,
+                },
+            ],
+        },
+    });
+
     const removeQuestionSection: ICommandBarItemProps = {
         key: "removeQuestionSection",
         itemType: ContextualMenuItemType.Section,

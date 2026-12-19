@@ -2,7 +2,6 @@
 // since it covers much of the same ground
 // We may need to add additional rules, though, such as if powers are supported
 // TODO: We should have an enum for when substitutions are allowed
-// TODO: Consider adding a field for how many points gets are worth
 
 export interface IGameFormat {
     regulationTossupCount: number;
@@ -19,6 +18,9 @@ export interface IGameFormat {
     // Empty array means that powers aren't supported
     // This array must be in descending order
     powers: IPowerMarker[];
+
+    // What a correct buzz outside of power is worth. Available after 2026-12-19; undefined means 10.
+    getValue?: number;
 
     timeoutsAllowed: number;
     displayName: string;

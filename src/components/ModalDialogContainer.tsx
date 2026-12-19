@@ -6,6 +6,7 @@ import { NewGameDialog } from "./dialogs/NewGameDialog";
 import { ExportToSheetsDialog } from "./dialogs/ExportToSheetsDialog";
 import { ExportToJsonDialog } from "./dialogs/ExportToJsonDialog";
 import { ImportGameDialog } from "./dialogs/ImportGameDialog";
+import { FixPointsDialog } from "./dialogs/FixPointsDialog";
 import { FontDialog } from "./dialogs/FontDialog";
 import { HelpDialog } from "./dialogs/HelpDialog";
 import { KeyboardShortcutsDialog } from "./dialogs/KeyboardShortcutsDialog";
@@ -39,6 +40,7 @@ export const ModalDialogContainer = observer(function ModalDialogContainer() {
             <ErrataDialog />
             <ExportToJsonDialog />
             <ExportToSheetsDialog />
+            <FixPointsDialog />
             <FontDialog />
             <HelpDialog />
             <KeyboardShortcutsDialog />

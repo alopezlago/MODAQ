@@ -130,6 +130,12 @@ const ScoringSettings = observer(function ScoringSettings(props: ISettingProps):
         [state]
     );
 
+    const getValueChangeHandler = React.useCallback(
+        (event: React.SyntheticEvent<HTMLElement, Event>, newValue?: string | undefined) =>
+            CustomizeGameFormatFormController.changeGetValue(state, newValue),
+        [state]
+    );
+
     const negsForEveryWrongBuzzChangeHandler = React.useCallback(
         (ev?: React.FormEvent<HTMLInputElement | HTMLElement>, checked?: boolean) =>
             CustomizeGameFormatFormController.changeNegsForEveryWrongBuzz(state, checked),
@@ -172,7 +178,19 @@ const ScoringSettings = observer(function ScoringSettings(props: ISettingProps):
         <Stack tokens={settingsStackTokens}>
             <StackItem>
                 <SpinButton
-                    label="Neg value"
+                    label="Correct answer value"
+                    onChange={getValueChangeHandler}
+                    value={GameFormats.getGetValue(gameFormat).toString()}
+                    min={1}
+                    max={1000}
+                    step={5}
+                    incrementButtonAriaLabel={"Increase correct answer value by 5"}
+                    decrementButtonAriaLabel={"Decrease correct answer value by 5"}
+                />
+            </StackItem>
+            <StackItem>
+                <SpinButton
+                    label="Neg value (0 for no negs)"
                     onChange={negValueChangeHandler}
                     value={gameFormat.negValue.toString()}
                     min={-100}

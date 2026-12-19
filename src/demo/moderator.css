@@ -4284,3 +4284,6 @@ body:has(.klaxon-shootout) .modaq-scoreboard > .ms-Stack > .ms-StackItem:first-c
     flex: 1;
     max-width: 24em;
 }
+.scheme-picker { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.scheme-picker input { width: 9em; }
+.scheme-error { flex-basis: 100%; color: var(--bad, #b3261e); font-size: 0.85rem; }

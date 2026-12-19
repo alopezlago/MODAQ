@@ -29,6 +29,8 @@ import { getReadAlongDiagnostics } from "../speech/ReadAlongDiagnostics";
 import { setPreferredVoskModelUrl } from "../speech/VoskSpeechEngine";
 import { BuzzPanel, JoinRequests, SubmittedAnswers } from "./BuzzPanel";
 import { useProtestRequest } from "./protestRecord";
+import { SchemePicker } from "./SchemePicker";
+import { DEFAULT_SCHEME, powersOf, readScheme, schemeLabel } from "./scoring";
 import { useEnterPlayerRequest } from "./enterPlayer";
 import { checkMassingerPacket, IMassingerCheck, MASSINGER_TARGET, subcatOf } from "./massingerCheck";
 import { pruneOldRoundTimings, useScorecard } from "./Scorecard";
@@ -58,35 +60,15 @@ function gameFormatFor(format: ITournamentFormat | undefined): IGameFormat | und
     if (format == undefined) {
         return undefined;
     }
-    let powers: { marker: string; points: number }[];
-    let negValue: number;
-    switch (format.tossupScheme) {
-        case "20/10/0":
-            powers = [{ marker: "(*)", points: 20 }];
-            negValue = 0;
-            break;
-        case "20/15/10/-5":
-            powers = [
-                { marker: "(+)", points: 20 },
-                { marker: "(*)", points: 15 },
-            ];
-            negValue = -5;
-            break;
-        case "10/-5":
-            // ACF: no powers.
-            powers = [];
-            negValue = -5;
-            break;
-        case "15/10/-5":
-        default:
-            powers = [{ marker: "(*)", points: 15 }];
-            negValue = -5;
-            break;
-    }
+    const scheme = readScheme(format.tossupScheme);
     return {
         ...GameFormats.ACFGameFormat,
-        powers,
-        negValue,
+        powers: powersOf(scheme),
+        getValue: scheme.correct[scheme.correct.length - 1],
+        negValue: scheme.neg,
+        bonusesBounceBack: format.hasBonuses && format.bouncebacks === true,
+        minimumOvertimeQuestionCount: format.overtimeTossups || 1,
+        overtimeIncludesBonuses: format.hasBonuses && format.overtimeBonuses === true,
         regulationTossupCount: format.tossupsPerGame || GameFormats.ACFGameFormat.regulationTossupCount,
         // A tournament without bonuses reads tossups only, so no bonus belongs on screen
         tossupsOnly: !format.hasBonuses,
@@ -368,7 +350,9 @@ function useGameSync(
     exportAs?: IExportAs,
     // Tossups in regulation, from the game's own format: the players' "Tossup N of M".
     regulation?: number,
-    missedPowers?: IGameUpdateMissedPower[]
+    missedPowers?: IGameUpdateMissedPower[],
+    // What the game's tossups are worth, the most first and the neg last.
+    tossupValues?: number[]
 ) => void {
     const lastKey = React.useRef<string>("");
     const hadEvents = React.useRef<boolean>(false);
@@ -390,7 +374,8 @@ function useGameSync(
             lastUpdate?: number,
             exportAs?: IExportAs,
             regulation?: number,
-            missedPowers?: IGameUpdateMissedPower[]
+            missedPowers?: IGameUpdateMissedPower[],
+            tossupValues?: number[]
         ) => {
             const lists = {
                 // The whole packet's categories, in packet order. The server
@@ -415,6 +400,7 @@ function useGameSync(
                 protests: protests ?? [],
                 // For the players' "6 words out of power" (the server drops it unless the room asks for it).
                 missedPowers: missedPowers ?? [],
+                tossupValues,
                 // Which of a shootout's packets this game is (null elsewhere).
                 packet: packetOf?.() ?? null,
                 regulation,
@@ -3710,7 +3696,8 @@ function Reading(props: {
             questions?: string[],
             lastUpdate?: number,
             regulationTossups?: number,
-            missedPowers?: IGameUpdateMissedPower[]
+            missedPowers?: IGameUpdateMissedPower[],
+            tossupValues?: number[]
         ) => {
             lastQbjRef.current = qbj; // what Save & next game files
             gameSeenRef.current = true; // there is a game here (see onNoGameLoaded)
@@ -3739,7 +3726,8 @@ function Reading(props: {
                     regulation: regulationTossups ?? gameFormatRef.current?.regulationTossupCount,
                 },
                 regulationTossups ?? gameFormatRef.current?.regulationTossupCount,
-                missedPowers
+                missedPowers,
+                tossupValues
             );
         },
         [code, token, round, syncGame]
@@ -3989,8 +3977,8 @@ function LiteReading(props: {
     const onGameUpdate = React.useCallback(
         (...args: Parameters<NonNullable<React.ComponentProps<typeof ModaqControl>["onGameUpdate"]>>) => {
             lastQbjRef.current = args[0];
-            const [qbj, inProgress, question, hasBonuses, protests, categories, answers, questions, lastUpdate, regulation, missedPowers] = args;
-            syncGame(qbj, inProgress, question, hasBonuses, protests, categories, answers, questions, lastUpdate, undefined, regulation, missedPowers);
+            const [qbj, inProgress, question, hasBonuses, protests, categories, answers, questions, lastUpdate, regulation, missedPowers, tossupValues] = args;
+            syncGame(qbj, inProgress, question, hasBonuses, protests, categories, answers, questions, lastUpdate, undefined, regulation, missedPowers, tossupValues);
         },
         [syncGame]
     );
@@ -4421,14 +4409,7 @@ function hasSuperpowers(packet: { tossups?: { question?: string }[] } | undefine
 }
 
 // Whether the scoring in force actually has a tier for them.
-const schemeHasSuperpowers = (scheme: string | undefined): boolean => scheme === "20/15/10/-5";
-
-const SCHEMES: { value: string; label: string }[] = [
-    { value: "15/10/-5", label: "15 / 10 / −5 (powers)" },
-    { value: "20/15/10/-5", label: "20 / 15 / 10 / −5 (superpowers)" },
-    { value: "20/10/0", label: "20 / 10 / 0 (no negs)" },
-    { value: "10/-5", label: "10 / −5 (ACF, no powers)" },
-];
+const schemeHasSuperpowers = (scheme: string | undefined): boolean => readScheme(scheme).correct.length > 2;
 
 function shootoutGameFormat(
     scoring: { scheme: string; bonuses: boolean } | undefined,
@@ -4686,13 +4667,7 @@ function ShootoutSetup(props: {
 
                     <div className="so-scoring">
                         <label htmlFor="so-scheme">Scoring</label>
-                        <select id="so-scheme" value={scheme} onChange={(e) => setScheme(e.target.value)}>
-                            {SCHEMES.map((s) => (
-                                <option key={s.value} value={s.value}>
-                                    {s.label}
-                                </option>
-                            ))}
-                        </select>
+                        <SchemePicker id="so-scheme" value={scheme} onChange={setScheme} />
                         <label className="so-check">
                             <input type="checkbox" checked={bonuses} onChange={(e) => setBonuses(e.target.checked)} />{" "}
                             Read bonuses too
@@ -4878,7 +4853,7 @@ function TournamentShootoutSetup(props: {
                     <dl className="so-fixed">
                         <dt>Scoring</dt>
                         <dd>
-                            {SCHEMES.find((s) => s.value === scheme)?.label ?? scheme}
+                            {schemeLabel(scheme)}
                             {bonuses ? " · with bonuses" : ""}
                         </dd>
                         <dt>Withdrawing a buzz</dt>
@@ -5307,7 +5282,8 @@ function ShootoutReading(props: {
             questions?: string[],
             lastUpdate?: number,
             regulationTossups?: number,
-            missedPowers?: IGameUpdateMissedPower[]
+            missedPowers?: IGameUpdateMissedPower[],
+            tossupValues?: number[]
         ) => {
             const id = gamePacket.current;
             const p = packetsRef.current.find((x) => x.id === id);
@@ -5334,7 +5310,8 @@ function ShootoutReading(props: {
                     regulation: regulationTossups ?? formatRef.current?.regulationTossupCount,
                 },
                 regulationTossups ?? formatRef.current?.regulationTossupCount,
-                missedPowers
+                missedPowers,
+                tossupValues
             );
             lastGame.current = {
                 args: [qbj, inProgress, currentQuestion, hasBonuses, protests, categories, answers, questions],
@@ -5451,6 +5428,7 @@ function ShootoutReading(props: {
     const current = packets[index];
     const previous = index > 0 ? packets[index - 1] : undefined;
     const superMismatch = superPacket && !schemeHasSuperpowers(scheme);
+    const withSuperpower = `20/15/10/${readScheme(scheme).neg}`;
 
     // Change the scoring without stopping the game. A format is a property of
     // the game, not of the packet load, so MODAQ takes the new one and the
@@ -5528,20 +5506,13 @@ function ShootoutReading(props: {
                         Export all rounds for buzzpoints ⤓
                     </button>
                     {(!roomState?.tournamentCode || festivus) && (
-                        <select
+                        <SchemePicker
                             className="so-jump"
-                            aria-label="Scoring"
                             title={festivus ? "This packet's points. Changes apply to the game on screen." : "Changes apply to the game on screen."}
-                            value={scheme ?? "15/10/-5"}
+                            value={scheme ?? DEFAULT_SCHEME}
                             disabled={busy !== "" || session == undefined}
-                            onChange={(e) => void setScheme(e.target.value)}
-                        >
-                            {SCHEMES.map((sc) => (
-                                <option key={sc.value} value={sc.value}>
-                                    {sc.label}
-                                </option>
-                            ))}
-                        </select>
+                            onChange={(next) => void setScheme(next)}
+                        />
                     )}
                     <button
                         onClick={festivus ? () => setShowPackets((v) => !v) : onEditSession}
@@ -5599,8 +5570,8 @@ function ShootoutReading(props: {
                     <div className="mod-warn" role="alert">
                         <strong>This packet has superpowers {SUPERPOWER_MARKER}.</strong> {scheme} scores them as
                         powers.
-                        <button onClick={() => void setScheme("20/15/10/-5")} disabled={busy !== ""}>
-                            Use 20 / 15 / 10 / {"\u2212"}5
+                        <button onClick={() => void setScheme(withSuperpower)} disabled={busy !== ""}>
+                            Use {schemeLabel(withSuperpower).replace(/ \(.*/, "")}
                         </button>
                     </div>
                 )}

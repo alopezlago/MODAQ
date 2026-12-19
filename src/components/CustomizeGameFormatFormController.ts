@@ -1,4 +1,5 @@
 import { CustomizeGameFormatState } from "../state/CustomizeGameFormatState";
+import * as GameFormats from "../state/GameFormats";
 import { maximumIndividualPlayerCount } from "../state/GameFormats";
 import { IGameFormat, IPowerMarker } from "../state/IGameFormat";
 
@@ -21,6 +22,16 @@ export function changeNegValue(
     const negValue: number | undefined = getNumberOrUndefined(newValue);
     if (negValue != undefined) {
         customizeGameFormatState.updateGameFormat({ negValue });
+    }
+}
+
+export function changeGetValue(
+    customizeGameFormatState: CustomizeGameFormatState,
+    newValue?: string | undefined
+): void {
+    const getValue: number | undefined = getNumberOrUndefined(newValue);
+    if (getValue != undefined && getValue > 0) {
+        customizeGameFormatState.updateGameFormat({ getValue });
     }
 }
 
@@ -169,7 +180,7 @@ export function normalizeGameFormat(state: CustomizeGameFormatState, oldGameForm
 
     // Power values should be in descending order, so sort them before saving the game format
     const powers: IPowerMarker[] = [];
-    const powerValues: number[] = state.powerValues.split(",").map((value) => parseInt(value, 10));
+    const powerValues: number[] = parsePowerValues(state.powerValues);
     for (let i = 0; i < state.powerMarkers.length; i++) {
         powers.push({ marker: state.powerMarkers[i], points: powerValues[i] });
     }
@@ -198,7 +209,7 @@ export function resetGameFormat(customizeGameFormatState: CustomizeGameFormatSta
 
 export function validatePowerSettings(customizeGameFormatState: CustomizeGameFormatState): void {
     customizeGameFormatState.clearPowerErrorMessages();
-    const powerValues: number[] = customizeGameFormatState.powerValues.split(",").map((value) => parseInt(value, 10));
+    const powerValues: number[] = parsePowerValues(customizeGameFormatState.powerValues);
 
     if (customizeGameFormatState.powerMarkers.length < powerValues.length) {
         customizeGameFormatState.setPowerMarkerErrorMessage(
@@ -210,6 +221,8 @@ export function validatePowerSettings(customizeGameFormatState: CustomizeGameFor
         );
     } else if (powerValues.some((value) => isNaN(value))) {
         customizeGameFormatState.setPowerValuesErrorMessage("Power values must be integers.");
+    } else if (powerValues.some((value) => value <= GameFormats.getGetValue(customizeGameFormatState.gameFormat))) {
+        customizeGameFormatState.setPowerValuesErrorMessage("A power must be worth more than a correct answer.");
     }
 }
 
@@ -230,6 +243,11 @@ export function validatePronunicationGuideMarker(customizeGameFormatState: Custo
     } else {
         customizeGameFormatState.clearPronunciationGuideMarkersErrorMessage();
     }
+}
+
+// An empty box is a format without powers, not one power with no value
+function parsePowerValues(value: string): number[] {
+    return value.trim() === "" ? [] : value.split(",").map((part) => parseInt(part, 10));
 }
 
 function getNumberOrUndefined(value: string | undefined): number | undefined {

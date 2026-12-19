@@ -109,6 +109,16 @@ export function getMaximumTeamCount(format: IGameFormat): number {
     return Math.max(2, Math.min(maximumTeamCount, format.maximumTeamCount ?? maximumTeamCount));
 }
 
+// What a correct buzz outside of power is worth
+export function getGetValue(format: IGameFormat): number {
+    return format.getValue ?? 10;
+}
+
+// Everything a tossup can be worth in this format, from the most down to the neg (0 when there isn't one)
+export function getTossupValues(format: IGameFormat): number[] {
+    return [...format.powers.map((power) => power.points), getGetValue(format), format.negValue];
+}
+
 // Whether every incorrect buzz before the end of a tossup is a neg, rather than just the first one
 export function negsForEveryWrongBuzz(format: IGameFormat): boolean {
     return format.negsForEveryWrongBuzz === true;

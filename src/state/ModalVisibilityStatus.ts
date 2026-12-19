@@ -21,4 +21,5 @@ export const enum ModalVisibilityStatus {
     ThrowOutQuestion,
     TossupProtest,
     KeyboardShortcuts,
+    FixPoints,
 }

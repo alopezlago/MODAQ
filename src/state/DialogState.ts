@@ -35,6 +35,10 @@ export class DialogState {
     @ignore
     public errataDialog: ErrataDialogState | undefined;
 
+    /** The cycle whose points are being fixed by hand */
+    @ignore
+    public fixPointsCycleIndex: number | undefined;
+
     @ignore
     public fontDialog: FontDialogState | undefined;
 
@@ -69,6 +73,7 @@ export class DialogState {
         this.addQuestions = undefined;
         this.customizeGameFormat = undefined;
         this.errataDialog = undefined;
+        this.fixPointsCycleIndex = undefined;
         this.fontDialog = undefined;
         this.importFromQBJDialog = undefined;
         this.messageDialog = undefined;
@@ -110,6 +115,18 @@ export class DialogState {
         if (this.visibleDialog === ModalVisibilityStatus.Errata) {
             this.hideModalDialog();
         }
+    }
+
+    public hideFixPointsDialog(): void {
+        this.fixPointsCycleIndex = undefined;
+        if (this.visibleDialog === ModalVisibilityStatus.FixPoints) {
+            this.hideModalDialog();
+        }
+    }
+
+    public showFixPointsDialog(cycleIndex: number): void {
+        this.fixPointsCycleIndex = cycleIndex;
+        this.visibleDialog = ModalVisibilityStatus.FixPoints;
     }
 
     public hideFontDialog(): void {

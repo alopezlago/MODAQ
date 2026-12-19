@@ -3,6 +3,7 @@ import { format } from "mobx-sync";
 
 import * as FormattedTextParser from "../parser/FormattedTextParser";
 import type { IFormattedText } from "../parser/IFormattedText";
+import * as GameFormats from "./GameFormats";
 import { IGameFormat } from "./IGameFormat";
 import type { IReadingOrderEntry } from "./IPacket";
 
@@ -81,9 +82,9 @@ export class Tossup implements IQuestion {
     }
 
     public getPointsAtPosition(format: IGameFormat, wordIndex: number, isCorrect = true): number {
-        // If there's no powers, default to 10 points
+        // If there's no powers, it's worth what a get is
         if (format.powers.length === 0 && isCorrect) {
-            return 10;
+            return GameFormats.getGetValue(format);
         }
 
         const tossupWords: ITossupWord[] = this.getWords(format);
@@ -133,7 +134,7 @@ export class Tossup implements IQuestion {
         }
 
         // Not before a mark: the default value, unless the rest of the question is in power
-        return this.getRestOfQuestionPower(format) ?? 10;
+        return this.getRestOfQuestionPower(format) ?? GameFormats.getGetValue(format);
     }
 
     /**
@@ -142,7 +143,8 @@ export class Tossup implements IQuestion {
      * question (a superpower mark alone, with "For 10 points", still drops to 10).
      */
     private getRestOfQuestionPower(format: IGameFormat): number | undefined {
-        const isMarked = (index: number): boolean => this.question.includes(format.powers[index].marker.trim());
+        const question: string = separatePowerMarkers(this.question, format);
+        const isMarked = (index: number): boolean => question.includes(format.powers[index].marker.trim());
         for (let i = 1; i < format.powers.length; i++) {
             if (isMarked(i)) {
                 continue;
@@ -248,7 +250,7 @@ export class Tossup implements IQuestion {
     }
 
     private formattedQuestionText(format: IGameFormat): IFormattedText[][] {
-        const words: IFormattedText[][] = FormattedTextParser.splitFormattedTextIntoWords(this.question, {
+        const words: IFormattedText[][] = FormattedTextParser.splitFormattedTextIntoWords(separatePowerMarkers(this.question, format), {
             pronunciationGuideMarkers: format.pronunciationGuideMarkers,
         });
 
@@ -262,6 +264,33 @@ export class Tossup implements IQuestion {
         // Include the ■ to give an end of question marker
         return words.concat([[{ text: "■END■", bolded: true, emphasized: false, required: false, pronunciation: false }]]);
     }
+}
+
+/**
+ * The question with each power mark as a word of its own. A mark only counts as one when it starts a word, so packets
+ * with "word(*)", "( * )", "[*]" or "[(*)]" had no power at all on that question.
+ */
+function separatePowerMarkers(question: string, format: IGameFormat): string {
+    const textOf = (html: string): string => html.replace(/<[^>]*>/g, "");
+    for (const power of format.powers) {
+        const marker: string = power.marker.trim();
+        if (marker === "") {
+            continue;
+        }
+
+        const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const inParentheses: RegExpMatchArray | null = marker.match(/^\((.+)\)$/);
+        const pattern: string =
+            inParentheses == undefined ? escaped(marker) : `[([]+\\s*${escaped(inParentheses[1].trim())}\\s*[)\\]]+`;
+        question = question.replace(new RegExp(pattern, "g"), (match: string, offset: number, whole: string) => {
+            const before: string = textOf(whole.slice(0, offset));
+            const after: string = textOf(whole.slice(offset + match.length));
+            const isGluedBefore: boolean = before !== "" && !/\s$/.test(before);
+            return `${isGluedBefore ? " " : ""}${marker}${/^[\w"“‘]/.test(after) ? " " : ""}`;
+        });
+    }
+
+    return question;
 }
 
 export class Bonus {

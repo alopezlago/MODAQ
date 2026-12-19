@@ -1087,7 +1087,11 @@ export interface ITournamentFormat {
     // A shootout tournament's notes for the players.
     notes?: string;
     hasBonuses: boolean;
-    tossupScheme: string; // "15/10/-5" | "20/15/10/-5" | "20/10/0" | "10/-5"
+    tossupScheme: string; // "20/15/10/0": see scoring.ts
+    bouncebacks?: boolean;
+    // Overtime: tossups before the score is checked again (1 when not given), and whether they have bonuses.
+    overtimeTossups?: number;
+    overtimeBonuses?: boolean;
     // Tossups in regulation; 20 when not given.
     tossupsPerGame?: number;
     // MASSINGER pick/ban before each game (subcategory protect/ban to 20).

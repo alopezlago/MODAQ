@@ -1,4 +1,4 @@
-import { computed, observable, action, makeObservable, when } from "mobx";
+import { action, comparer, computed, makeObservable, observable, reaction } from "mobx";
 import { format } from "mobx-sync";
 
 import * as GameFormats from "./GameFormats";
@@ -78,15 +78,17 @@ export class GameState {
         this.gameFormat = GameFormats.UndefinedGameFormat;
         this.hasUpdates = false;
 
-        // Once we've filled out all the cycles, then add the update handlers to all of the cycles. This is needed
-        // because we can't do this when getting data from deserialized cycles (no access to this in the decorator)
-        when(
-            () => this.cycles.length >= this.gameFormat.regulationTossupCount,
-            () => {
-                for (const cycle of this.cycles) {
+        // Cycles that came from a saved game don't have an update handler (there's no access to this in the decorator),
+        // so give every cycle one whenever the list changes. Waiting for a full game's worth of cycles would leave out
+        // a packet with fewer tossups than the format reads.
+        reaction(
+            () => [...this.cycles],
+            (cycles) => {
+                for (const cycle of cycles) {
                     cycle.setUpdateHandler(() => this.markUpdateNeeded());
                 }
-            }
+            },
+            { equals: comparer.shallow }
         );
     }
 
@@ -671,7 +673,28 @@ export class GameState {
         return usedBonusesCount >= this.packet.bonuses.length ? -1 : usedBonusesCount;
     }
 
+    /**
+     * What a buzz scored: the moderator's own value if they set one, else the question's, where only the wrong buzzes
+     * that the format penalizes cost anything.
+     */
+    public getBuzzScore(cycle: Cycle, buzz: ITossupAnswerEvent): number {
+        return buzz.marker.overridePoints ?? this.getAutomaticBuzzScore(cycle, buzz);
+    }
+
+    /** What a buzz scores without the moderator's own value */
+    public getAutomaticBuzzScore(cycle: Cycle, buzz: ITossupAnswerEvent): number {
+        if (buzz.marker.points <= 0 && cycle.getNegBuzzes(this.gameFormat).indexOf(buzz) < 0) {
+            return 0;
+        }
+
+        return this.getQuestionBuzzValue(buzz);
+    }
+
     public getBuzzValue(buzz: ITossupAnswerEvent): number {
+        return buzz.marker.overridePoints ?? this.getQuestionBuzzValue(buzz);
+    }
+
+    private getQuestionBuzzValue(buzz: ITossupAnswerEvent): number {
         const tossup: Tossup | undefined = this.packet.tossups[buzz.tossupIndex];
         if (tossup == undefined) {
             return 0;
@@ -972,21 +995,19 @@ export class GameState {
             }
         }
 
-        if (cycle.wrongBuzzes != undefined && cycle.wrongBuzzes.length > 0 && this.gameFormat.negValue !== 0) {
-            // Standard formats only penalize the first wrong buzz; formats like IPNCT penalize every one of them
-            const negBuzzes: ITossupAnswerEvent[] = cycle.getNegBuzzes(this.gameFormat);
-            if (negBuzzes.length === 0 && !GameFormats.negsForEveryWrongBuzz(this.gameFormat)) {
-                throw new Error("Neg couldn't be found in list of non-empty incorrect buzzes");
+        // Standard formats only penalize the first wrong buzz; formats like IPNCT penalize every one of them
+        for (const wrongBuzz of cycle.wrongBuzzes ?? []) {
+            const points: number = this.getBuzzScore(cycle, wrongBuzz);
+            if (points === 0) {
+                continue;
             }
 
-            for (const negBuzz of negBuzzes) {
-                const indexToUpdate: number = this.teamNames.indexOf(negBuzz.marker.player.teamName);
-                if (indexToUpdate < 0) {
-                    throw new Error(`Wrong buzz belongs to a non-existent team ${negBuzz.marker.player.teamName}`);
-                }
-
-                change[indexToUpdate] += this.getBuzzValue(negBuzz);
+            const indexToUpdate: number = this.teamNames.indexOf(wrongBuzz.marker.player.teamName);
+            if (indexToUpdate < 0) {
+                throw new Error(`Wrong buzz belongs to a non-existent team ${wrongBuzz.marker.player.teamName}`);
             }
+
+            change[indexToUpdate] += points;
         }
 
         return change;
