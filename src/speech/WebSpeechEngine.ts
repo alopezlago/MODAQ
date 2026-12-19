@@ -82,7 +82,18 @@ const maximumIdleRestartInMs = 30000;
 // Between ending one session and starting the next, so the browser has released the microphone
 const restartSettleInMs = 150;
 
-// The online service can fall behind: it keeps sending words, but ones spoken a minute ago, and it never catches up.
+// Chrome's online service keeps up with someone reading only at the start of a session. After a quarter to three
+// quarters of a minute of speech, sooner the faster they read, it works through the audio slower than it was spoken,
+// and goes on falling behind for as long as the session lasts (five minutes, when the service ends it with a "network"
+// error): measured in Chrome 159 with nothing but a recognizer on the page, and the upload keeping up throughout. So a
+// session is replaced after this much speech. A new one picks up within a word or so.
+const chromeSessionSpeechInMs = 12000;
+
+// ...or in a pause, when there's nothing to miss, once it has heard at least this much
+const chromePauseRestartSpeechInMs = 4000;
+const chromePauseInMs = 2000;
+
+// Should a session fall behind anyway: it keeps sending words, but ones spoken a minute ago, and it never catches up.
 // Someone reading aloud says two or three words a second, and a reader who pauses gets no results at all, so results
 // that keep coming (never this long apart) while the transcript grows slower than this, over this long, are a backlog.
 const backlogWindowInMs = 20000;
@@ -121,6 +132,11 @@ export function isBraveBrowser(): boolean {
 // iPhone every new session chimes.
 function isChromium(): boolean {
     return typeof navigator !== "undefined" && /Chrom(?:e|ium)\//.test(navigator.userAgent);
+}
+
+// Chrome itself, with Google's speech service behind it. Edge has its own.
+function isGoogleChrome(): boolean {
+    return isChromium() && !/\b(?:Edg|OPR)\//.test(navigator.userAgent);
 }
 
 // Sessions failing with "network" before recognition has ever produced a word means the speech service can't be
@@ -185,6 +201,9 @@ export class WebSpeechEngine implements ISpeechEngine {
 
     private sessionHeard: boolean;
 
+    // When this session first heard something; silence before that doesn't age it
+    private firstHeardTime: number;
+
     // How many of this session's results have been passed on as final. The ones after it are still changing.
     private finalizedCount: number;
 
@@ -212,6 +231,7 @@ export class WebSpeechEngine implements ISpeechEngine {
         this.idleRestarts = 0;
         this.sessionUsedPhrases = false;
         this.sessionHeard = false;
+        this.firstHeardTime = 0;
         this.finalizedCount = 0;
         this.progress = [];
         this.phrasesSkipped = false;
@@ -338,6 +358,10 @@ export class WebSpeechEngine implements ISpeechEngine {
         return this.restartStaleSession("New recognition session between questions...");
     }
 
+    private isOnlineChrome(): boolean {
+        return !this.processLocally && isGoogleChrome();
+    }
+
     // Whether results keep coming but hardly add words (see backlogWindowInMs)
     private hasFallenBehind(now: number, words: number): boolean {
         const last: { time: number; words: number } | undefined = this.progress[this.progress.length - 1];
@@ -360,6 +384,17 @@ export class WebSpeechEngine implements ISpeechEngine {
     // restart in a row (8s, 16s, then every 30s) and resets as soon as anything is heard.
     private checkIdle(): void {
         if (!this.active || this.recognition == undefined || this.restartTimerId != undefined) {
+            return;
+        }
+
+        // Nobody is talking: the moment to swap a session that has done some work for a fresh one
+        if (
+            this.isOnlineChrome() &&
+            this.sessionHeard &&
+            this.lastHeardTime - this.firstHeardTime >= chromePauseRestartSpeechInMs &&
+            Date.now() - this.lastHeardTime >= chromePauseInMs
+        ) {
+            this.restartStaleSession("New recognition session in a pause...");
             return;
         }
 
@@ -499,7 +534,10 @@ export class WebSpeechEngine implements ISpeechEngine {
     private handleResult(event: ISpeechRecognitionEvent): void {
         this.lastHeardTime = Date.now();
         this.heardAnything = true;
-        this.sessionHeard = true;
+        if (!this.sessionHeard) {
+            this.sessionHeard = true;
+            this.firstHeardTime = this.lastHeardTime;
+        }
         this.idleRestarts = 0;
         this.networkFailures = 0;
 
@@ -525,6 +563,11 @@ export class WebSpeechEngine implements ISpeechEngine {
 
         if (inProgress.length > 0) {
             this.callbacks.onPartialTranscript(`${sessionId}-${this.finalizedCount}`, inProgress.join(" "));
+        }
+
+        if (this.isOnlineChrome() && this.lastHeardTime - this.firstHeardTime >= chromeSessionSpeechInMs) {
+            this.restartStaleSession("New recognition session, to keep up with the reader...");
+            return;
         }
 
         // Starting over skips what it hadn't got to, which is the point: the reader is well past it
