@@ -759,7 +759,7 @@ export class KlaxonClient {
         this.socket?.emit("reader_action", { action: "reset_buzzer", judged, wrong });
     }
 
-    // The moderator calls a buzz accidental: Klaxon takes it out of the queue
+    // The moderator clears one buzz without scoring it: Klaxon takes it out of the queue
     // with nothing charged, and the player may buzz again.
     public accidentalBuzz(playerId: string): void {
         this.socket?.emit("reader_action", { action: "accidental_buzz", playerId });
@@ -831,10 +831,6 @@ export class KlaxonClient {
 
     public chatTyping(typing: boolean): void {
         this.socket?.emit("chat_typing", { typing });
-    }
-
-    public clearQueue(judged = false): void {
-        this.socket?.emit("reader_action", { action: "clear_queue", judged });
     }
 
     // --- protests -----------------------------------------------------------

@@ -626,6 +626,10 @@ function RoomChat(props: {
                         if (ev.key === "Enter") {
                             void send();
                         }
+                        // Back to the reader's shortcuts (and not out of the full-screen question).
+                        if (ev.key === "Escape") {
+                            ev.currentTarget.blur();
+                        }
                     }}
                 />
                 <button onClick={() => void send()}>Send</button>
@@ -1165,9 +1169,10 @@ export function BuzzPanel(props: {
     // Keyboard shortcuts, saved with MODAQ's device settings). Read at each
     // press, so a change applies at once. A player's key in a live tossup is
     // taken first by MODAQ (capture phase) and never reaches this.
-    // An accidental buzz. In a shootout it is ONE player's buzz: it comes out of
-    // the queue with nothing charged, they can buzz again, and anyone queued
-    // behind keeps their place. Elsewhere it clears the buzzer, as it always has.
+    // Clear: a buzz taken back without scoring it. In a shootout it is ONE
+    // player's buzz: it comes out of the queue with nothing charged, they can
+    // buzz again, and anyone queued behind keeps their place (Clear again for
+    // them). Elsewhere it clears the buzzer, as it always has.
     const accidental = React.useRef<() => void>(() => client.resetBuzzer());
     accidental.current = () => {
         const head = state?.shootout != undefined ? state?.queue?.[0] : undefined;
@@ -1695,9 +1700,9 @@ export function BuzzPanel(props: {
                     <button
                         onClick={() => accidental.current()}
                         disabled={!buzzed}
-                        title={`Accidental buzz (${resetKey}): takes back ${queue[0] != undefined ? `${queue[0].name}'s` : "the"} buzz with no penalty, and they can buzz in again. Anyone queued behind keeps their place.`}
+                        title={`Clear (${resetKey}): takes back ${queue[0] != undefined ? `${queue[0].name}'s` : "the"} buzz with no penalty, and they can buzz in again. Anyone queued behind keeps their place.`}
                     >
-                        Accidental <kbd>{resetKey}</kbd>
+                        Clear <kbd>{resetKey}</kbd>
                     </button>
                     <button onClick={startTimer} title={`5-second timer (${timerKey}). Only you see it.`}>
                         5s timer <kbd>{timerKey}</kbd>
@@ -1705,11 +1710,6 @@ export function BuzzPanel(props: {
                     {queueMode && (
                         <button onClick={() => client.nextBuzz()} disabled={!buzzed} title="Next buzzer">
                             Next →
-                        </button>
-                    )}
-                    {queueMode && (
-                        <button onClick={() => client.clearQueue()} disabled={!buzzed} title="Clear queue">
-                            Clear
                         </button>
                     )}
                     {undoButton}
@@ -1786,9 +1786,9 @@ export function BuzzPanel(props: {
                 <button
                     onClick={() => client.resetBuzzer()}
                     disabled={!buzzed}
-                    title="Clears without scoring."
+                    title="Clears the buzzer without scoring. No penalty."
                 >
-                    Accidental buzz (r)
+                    Clear ({resetKey})
                 </button>
                 <button onClick={startTimer} title="Only you see it.">
                     5s timer (t)
@@ -1796,11 +1796,6 @@ export function BuzzPanel(props: {
                 {queueMode && (
                     <button onClick={() => client.nextBuzz()} disabled={!buzzed}>
                         Next buzzer →
-                    </button>
-                )}
-                {queueMode && (
-                    <button onClick={() => client.clearQueue()} disabled={!buzzed}>
-                        Clear queue
                     </button>
                 )}
                 {undoButton}
@@ -2071,13 +2066,26 @@ export function JoinRequests(props: { client: KlaxonClient; state: IPublicRoomSt
  * eyes already are. It arrives with a pop and a glow that fades, so a new one
  * can't slip in unnoticed between two words — on top of the answer's line in
  * the chat and the "Given:" line in the buzz panel, not instead of them.
- * Gone when the cycle is (the moderator ruled, or cleared the buzzer).
+ * Gone when the cycle is (the moderator ruled, or cleared the buzzer), and when
+ * the moderator goes to another question: a wrong answer in a queue doesn't end
+ * the cycle, so its card used to follow the reader onto the next tossup.
  */
 export function SubmittedAnswers(props: {
     state: IPublicRoomState | undefined;
     client?: KlaxonClient;
+    // The question on screen, from 1
+    question?: number;
 }): JSX.Element | null {
     const { client } = props;
+    // When this question came up, on the server's clock. The first one seen
+    // (a reload) has no start, so its answers all show.
+    const shown = React.useRef<{ question: number | undefined; since: number }>({ question: props.question, since: 0 });
+    if (props.question != undefined && props.question !== shown.current.question) {
+        shown.current = {
+            question: props.question,
+            since: shown.current.question == undefined ? 0 : Date.now() + (client?.clockOffset ?? 0),
+        };
+    }
     // The answer box of the player with the floor, as they type it: the
     // moderator can see an answer forming (and a player sitting on one they
     // haven't sent) without waiting for Enter. The player is told their box
@@ -2085,7 +2093,8 @@ export function SubmittedAnswers(props: {
     const [live, setLive] = React.useState<IStaffAnswers | null>(client?.staffAnswers ?? null);
     React.useEffect(() => (client == undefined ? undefined : client.onStaffAnswers(setLive)), [client]);
 
-    const said = props.state?.answers?.said ?? [];
+    const allSaid = props.state?.answers?.said ?? [];
+    const said = allSaid.filter((s) => s.at >= shown.current.since);
     const members = props.state?.members ?? [];
     const nameOf = (id: string | null): string => {
         const m = id == null ? undefined : members.find((x) => x.id === id);
@@ -2099,7 +2108,7 @@ export function SubmittedAnswers(props: {
             ? ""
             : live.answers.find((a) => a.playerId === floor)?.text ?? "";
     // Once what's in the box is what they sent, the sent card says it.
-    const lastSent = [...said].reverse().find((s) => s.playerId === floor)?.text;
+    const lastSent = [...allSaid].reverse().find((s) => s.playerId === floor)?.text;
     const showLive = floor != null && props.state?.answers != undefined && typed !== lastSent;
     // Once they start changing it, the sent card says how long ago it was sent,
     // so it's clear which came first. Ticks while the box is open.

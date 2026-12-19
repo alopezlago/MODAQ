@@ -83,7 +83,8 @@ export class ReaderFollower {
 
     // The utterance in progress when the target last changed, and how many of its words were heard before the
     // change. Those words belong to the previous question (or chatter between questions), not the new target.
-    private ignoredUtterance: { key: string; wordCount: number } | undefined;
+    // When that utterance is finalized with fewer words than that, the rest open the next one, whatever its key.
+    private ignoredUtterance: { key: string | undefined; wordCount: number } | undefined;
 
     private lastUtterance: { key: string; wordCount: number } | undefined;
 
@@ -207,6 +208,11 @@ export class ReaderFollower {
             // A fresh session: nothing in progress belongs to the previous question
             this.lastUtterance = undefined;
             logReadAlong("restart", `nothing heard for ${idleRestartInMs / 1000}s`);
+        } else if (this.lastUtterance != undefined && this.engine?.restartForNextQuestion?.() === true) {
+            // Speech still being worked out when the question changes is from the last one, and when the
+            // recognizer is behind there may be a minute of it to come
+            this.lastUtterance = undefined;
+            logReadAlong("restart", "new session for the next question");
         }
 
         this.ignoredUtterance = this.lastUtterance;
@@ -247,8 +253,16 @@ export class ReaderFollower {
         }
 
         if (this.ignoredUtterance != undefined) {
-            if (this.ignoredUtterance.key === utteranceKey) {
-                words = words.slice(this.ignoredUtterance.wordCount);
+            if (this.ignoredUtterance.key == undefined || this.ignoredUtterance.key === utteranceKey) {
+                const { wordCount } = this.ignoredUtterance;
+                const heardCount: number = words.length;
+                words = words.slice(wordCount);
+                if (isFinal) {
+                    this.ignoredUtterance =
+                        wordCount > heardCount ? { key: undefined, wordCount: wordCount - heardCount } : undefined;
+                } else {
+                    this.ignoredUtterance = { key: utteranceKey, wordCount };
+                }
             } else {
                 this.ignoredUtterance = undefined;
             }

@@ -1514,7 +1514,7 @@ function isTextEntryElement(target: EventTarget | null): boolean {
     return tagName === "INPUT" || tagName === "TEXTAREA" || element.isContentEditable === true;
 }
 
-// While the errata pad is open, 1-6 note that kind of error (Shift+1-6 opens the errata dialog to add details), T
+// While the errata pad is open, a number notes that kind of error (Shift+number opens the pad's comment box), T
 // and B choose the tossup or the bonus, Enter opens the dialog for a note written out by hand, and Escape closes the
 // pad. Every other key is swallowed, so a stray N or Space doesn't move the game on under the pad.
 function errataPadShortcutHandler(event: KeyboardEvent, appState: AppState): void {

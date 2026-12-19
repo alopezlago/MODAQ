@@ -9,7 +9,8 @@ import { IErrataPad } from "../state/UIState";
 /**
  * The errata pad: E opens it over the bottom of the window, like the player pad, with a button and a number key for
  * each common kind of error. A number notes that kind on the question being read (with where the reader was, when
- * read-along is on) and closes the pad; Shift+number, or Other, opens the errata dialog on the note to add details.
+ * read-along is on) and closes the pad; Shift+number, a kind's comment button, or Other opens a comment box in the
+ * pad, where Enter saves.
  * T and B pick the tossup or the bonus; Esc closes it.
  */
 export const ErrataPad = observer(function ErrataPad(props: { appState: AppState }): JSX.Element | null {
@@ -17,10 +18,24 @@ export const ErrataPad = observer(function ErrataPad(props: { appState: AppState
     const pad: IErrataPad | undefined = appState.uiState.errataPad;
     const notice: string | undefined = appState.uiState.errataNotice;
     const isOpen: boolean = pad != undefined;
-
-    // A click anywhere else closes the pad, as Escape does
+    const commentKind: number | undefined = pad?.commentKind;
+    const [comment, setComment] = React.useState<string>("");
+    const commentRef: React.MutableRefObject<HTMLInputElement | null> = React.useRef(null);
     React.useEffect(() => {
         if (!isOpen) {
+            setComment("");
+        }
+    }, [isOpen]);
+    React.useEffect(() => {
+        if (commentKind != undefined) {
+            commentRef.current?.focus();
+        }
+    }, [commentKind]);
+
+    // A click anywhere else closes the pad, as Escape does, but not with a comment half written
+    const isCommenting: boolean = commentKind != undefined;
+    React.useEffect(() => {
+        if (!isOpen || isCommenting) {
             return;
         }
 
@@ -34,7 +49,7 @@ export const ErrataPad = observer(function ErrataPad(props: { appState: AppState
         };
         document.addEventListener("mousedown", onPointerDown, true);
         return () => document.removeEventListener("mousedown", onPointerDown, true);
-    }, [isOpen, appState]);
+    }, [isOpen, isCommenting, appState]);
 
     if (pad == undefined && notice == undefined) {
         return null;
@@ -76,7 +91,7 @@ export const ErrataPad = observer(function ErrataPad(props: { appState: AppState
                                         onClick={() => ErrataPadController.setQuestionType(appState, "bonus")}
                                     />
                                 )}
-                                <span className={classes.hint}>⇧+number adds details · Enter writes one out · Esc closes</span>
+                                <span className={classes.hint}>⇧+number adds a comment · Enter writes one out · Esc closes</span>
                                 <button
                                     className={classes.closeButton}
                                     title="Close (Esc)"
@@ -89,25 +104,80 @@ export const ErrataPad = observer(function ErrataPad(props: { appState: AppState
                             </div>
                             {location != undefined && <div className={classes.location}>Reader was {location}</div>}
                             <div className={classes.kinds}>
-                                {ErrataPadController.errataKinds.map((kind, index) => (
-                                    <button
-                                        key={kind}
-                                        className={classes.kind}
-                                        title={
-                                            index === ErrataPadController.errataKinds.length - 1
-                                                ? `${kind}: describe it (${index + 1})`
-                                                : `${kind} (${index + 1}; Shift+${index + 1} to add details)`
-                                        }
-                                        onMouseDown={preventFocus}
-                                        onClick={(event) =>
-                                            ErrataPadController.noteErratum(appState, index, event.shiftKey)
-                                        }
-                                    >
-                                        <span className={classes.shortcut}>{index + 1}</span>
-                                        <span>{kind}</span>
-                                    </button>
-                                ))}
+                                {ErrataPadController.errataKinds.map((kind, index) => {
+                                    const isOther: boolean = index === ErrataPadController.errataKinds.length - 1;
+                                    return (
+                                        <div
+                                            key={kind}
+                                            className={
+                                                index === commentKind
+                                                    ? `${classes.kindRow} ${classes.choiceChecked}`
+                                                    : classes.kindRow
+                                            }
+                                        >
+                                            <button
+                                                className={classes.kind}
+                                                title={isOther ? `${kind}: describe it (${index + 1})` : `${kind} (${index + 1})`}
+                                                onMouseDown={preventFocus}
+                                                // With the comment box open, a kind is what the comment is about
+                                                onClick={(event) =>
+                                                    ErrataPadController.noteErratum(
+                                                        appState,
+                                                        index,
+                                                        event.shiftKey || isCommenting
+                                                    )
+                                                }
+                                            >
+                                                <span className={classes.shortcut}>{index + 1}</span>
+                                                <span>{kind}</span>
+                                            </button>
+                                            {!isOther && (
+                                                <button
+                                                    className={classes.commentButton}
+                                                    title={`${kind}, with a comment (Shift+${index + 1})`}
+                                                    aria-label={`${kind}, with a comment`}
+                                                    onMouseDown={preventFocus}
+                                                    onClick={() =>
+                                                        ErrataPadController.noteErratum(appState, index, true)
+                                                    }
+                                                >
+                                                    + comment
+                                                </button>
+                                            )}
+                                        </div>
+                                    );
+                                })}
                             </div>
+                            {commentKind != undefined && (
+                                <div className={classes.commentRow}>
+                                    <input
+                                        ref={commentRef}
+                                        className={classes.commentInput}
+                                        aria-label={`Comment: ${ErrataPadController.errataKinds[commentKind]}`}
+                                        placeholder={`${ErrataPadController.errataKinds[commentKind]}: what's wrong?`}
+                                        value={comment}
+                                        onChange={(event) => setComment(event.target.value)}
+                                        onKeyDown={(event) => {
+                                            // Typing, not shortcuts
+                                            event.stopPropagation();
+                                            if (event.key === "Enter") {
+                                                event.preventDefault();
+                                                ErrataPadController.saveComment(appState, comment);
+                                            } else if (event.key === "Escape") {
+                                                event.preventDefault();
+                                                ErrataPadController.cancelComment(appState);
+                                            }
+                                        }}
+                                    />
+                                    <button
+                                        className={classes.choice}
+                                        onMouseDown={preventFocus}
+                                        onClick={() => ErrataPadController.saveComment(appState, comment)}
+                                    >
+                                        Save <span className={classes.shortcut}>Enter</span>
+                                    </button>
+                                </div>
+                            )}
                         </div>
                     </Layer>
                 );
@@ -153,7 +223,11 @@ interface IErrataPadClassNames {
     choiceChecked: string;
     location: string;
     kinds: string;
+    kindRow: string;
     kind: string;
+    commentButton: string;
+    commentRow: string;
+    commentInput: string;
     shortcut: string;
 }
 
@@ -171,7 +245,7 @@ const getClassNames = memoizeFunction(
                 transform: "translateX(-50%)",
                 boxSizing: "border-box",
                 width: "max-content",
-                maxWidth: "calc(100vw - 32px)",
+                maxWidth: "min(760px, calc(100vw - 32px))",
                 padding: "10px 14px 12px",
                 borderRadius: "8px",
                 background: theme ? theme.palette.white : "white",
@@ -233,14 +307,48 @@ const getClassNames = memoizeFunction(
             },
             kinds: {
                 display: "grid",
-                gridTemplateColumns: "repeat(3, minmax(140px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
                 gap: "6px",
             },
-            kind: {
-                height: "30px",
-                padding: "0 10px",
+            kindRow: {
+                display: "flex",
                 borderRadius: "6px",
                 border: "1px solid " + lineColor,
+                overflow: "hidden",
+            },
+            commentButton: {
+                flex: "none",
+                padding: "0 10px",
+                border: "none",
+                borderLeft: "1px solid " + lineColor,
+                background: "transparent",
+                color: quietColor,
+                cursor: "pointer",
+                fontSize: "12px",
+                selectors: { ":hover": { background: quietColor + "20" } },
+            },
+            commentRow: {
+                display: "flex",
+                gap: "6px",
+                marginTop: "8px",
+            },
+            commentInput: {
+                flex: 1,
+                minWidth: 0,
+                height: "30px",
+                boxSizing: "border-box",
+                padding: "0 8px",
+                borderRadius: "6px",
+                border: "1px solid " + lineColor,
+                background: "transparent",
+                color: "inherit",
+                fontSize: "14px",
+            },
+            kind: {
+                flex: 1,
+                height: "30px",
+                padding: "0 10px",
+                border: "none",
                 background: "transparent",
                 color: "inherit",
                 cursor: "pointer",

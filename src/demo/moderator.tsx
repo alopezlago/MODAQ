@@ -949,6 +949,7 @@ function KlaxonModaq(
             {...props}
             onTossupChange={setTossup}
             aboveTossup={<PlayerNotePrompt client={room.client} state={room.state} tossup={tossup} />}
+            belowTossup={<SubmittedAnswers state={room.state} client={room.client} question={tossup?.questionNumber} />}
             protestRequest={protestRequest}
             onProtestRequestResult={onProtestRequestResult}
             enterPlayerRequest={enterPlayerRequest}
@@ -3837,7 +3838,6 @@ function Reading(props: {
                 )}
                 <KlaxonModaq
                     room={{ client, state: roomState }}
-                    belowTossup={<SubmittedAnswers state={roomState} client={client} />}
                     applyStylingToRoot={false}
                     buildVersion={__BUILD_VERSION__}
                     yappServiceUrl={YAPP_SERVICE_URL}
@@ -4161,7 +4161,6 @@ function LiteReading(props: {
                     {!staging && (
                         <KlaxonModaq
                             room={{ client, state: roomState }}
-                            belowTossup={<SubmittedAnswers state={roomState} client={client} />}
                             key={gameKey}
                             applyStylingToRoot={false}
                             buildVersion={__BUILD_VERSION__}
@@ -5605,7 +5604,6 @@ function ShootoutReading(props: {
                 {!staging && (
                     <KlaxonModaq
                         room={{ client, state: roomState }}
-                        belowTossup={<SubmittedAnswers state={roomState} client={client} />}
                         key={gameKey}
                         applyStylingToRoot={false}
                         buildVersion={__BUILD_VERSION__}

@@ -40,7 +40,7 @@ export const shortcutActions: { action: ShortcutAction; label: string; descripti
     { action: "errataPad", label: "Errata", description: "Note an error in the question being read" },
     { action: "next", label: "Next", description: "Next question" },
     { action: "previous", label: "Previous", description: "Previous question" },
-    { action: "resetBuzzer", label: "Reset buzzer (Klaxon)", description: "Clear the room's buzzer" },
+    { action: "resetBuzzer", label: "Clear (Klaxon)", description: "Take back the buzz without scoring it" },
     { action: "bonusTimer", label: "Bonus timer (Klaxon)", description: "Start the 5-second bonus timer" },
     { action: "focusMode", label: "Focus mode", description: "Show only the question, full screen, or go back" },
 ];

@@ -10,7 +10,7 @@ import { IErrataPad, UIState } from "../state/UIState";
 
 /**
  * The kinds of error the errata pad offers, in the order of their number keys. The last one has no name worth
- * saving on its own, so picking it always opens the errata dialog to describe it.
+ * saving on its own, so picking it always asks for a comment.
  */
 export const errataKinds: readonly string[] = [
     "Grammar",
@@ -18,6 +18,7 @@ export const errataKinds: readonly string[] = [
     "Answer line issue",
     "Misplaced clue",
     "Repeat",
+    "Feng shui",
     "Other",
 ];
 
@@ -62,6 +63,7 @@ export function showPad(appState: AppState): void {
         bonusNumber: hasBonus ? bonusIndex + 1 : undefined,
         questionType: (onBonus && hasBonus) || tossup == undefined ? "bonus" : "tossup",
         tossupLocation: tossup != undefined ? describeReaderPosition(appState, tossup) : undefined,
+        commentKind: undefined,
     });
 }
 
@@ -83,10 +85,40 @@ export function setQuestionType(appState: AppState, questionType: QuestionType):
 
 /**
  * A number key or a button on the pad: notes that kind of error on the question, after any errata it already has.
- * With `describe` (Shift, or the last kind, Other) the errata dialog opens on the note instead, to add the details;
- * nothing is saved until the dialog is.
+ * With `describe` (Shift, the comment button, or the last kind, Other) the pad opens its comment box instead, and
+ * nothing is saved until the comment is (see saveComment).
  */
 export function noteErratum(appState: AppState, kindIndex: number, describe: boolean): void {
+    if (describe || kindIndex === otherKindIndex) {
+        if (errataKinds[kindIndex] != undefined) {
+            appState.uiState.setErrataPadCommentKind(kindIndex);
+        }
+        return;
+    }
+
+    saveNote(appState, kindIndex, "");
+}
+
+/**
+ * Saves the note the comment box is open for. A blank comment notes the kind on its own, except for Other, which
+ * says nothing without one; then the box stays open.
+ */
+export function saveComment(appState: AppState, comment: string): void {
+    const kindIndex: number | undefined = appState.uiState.errataPad?.commentKind;
+    const trimmed: string = comment.trim();
+    if (kindIndex == undefined || (kindIndex === otherKindIndex && trimmed === "")) {
+        return;
+    }
+
+    saveNote(appState, kindIndex, trimmed);
+}
+
+/** Closes the comment box, back to the kinds */
+export function cancelComment(appState: AppState): void {
+    appState.uiState.setErrataPadCommentKind(undefined);
+}
+
+function saveNote(appState: AppState, kindIndex: number, comment: string): void {
     const pad: IErrataPad | undefined = appState.uiState.errataPad;
     const kind: string | undefined = errataKinds[kindIndex];
     if (pad == undefined || kind == undefined) {
@@ -99,21 +131,12 @@ export function noteErratum(appState: AppState, kindIndex: number, describe: boo
     }
 
     const location: string | undefined = pad.questionType === "tossup" ? pad.tossupLocation : undefined;
-    const note: string = location != undefined ? `${kind} ${location}` : kind;
+    const heading: string = location != undefined ? `${kind} ${location}` : kind;
+    const note: string = comment !== "" ? `${heading}: ${comment}` : heading;
     const existing: string = appState.errata.getErratum(questionNumber, pad.questionType)?.text ?? "";
     const text: string = existing.length > 0 ? `${existing}\n${note}` : note;
 
     appState.uiState.hideErrataPad();
-    if (describe || kindIndex === otherKindIndex) {
-        appState.uiState.dialogState.showErrataDialog(
-            questionNumber,
-            pad.questionType,
-            text + ": ",
-            /* existed */ existing.length > 0
-        );
-        return;
-    }
-
     appState.errata.setErratum({
         questionNumber,
         questionType: pad.questionType,

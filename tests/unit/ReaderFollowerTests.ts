@@ -1,6 +1,7 @@
 import { expect } from "chai";
 
 import { ReaderFollower } from "src/speech/ReaderFollower";
+import { WebSpeechEngine } from "src/speech/WebSpeechEngine";
 
 // Two tossups read one after another, with the bonus (and some chatter) in between, as the Web Speech engine
 // reports them: one utterance key per recognition result, growing interim transcripts, then a final.
@@ -36,6 +37,27 @@ function newHarness(): IHarness {
         }
     };
     return { follower, positions, say };
+}
+
+// The browser engine, handed results the way Chrome hands them: every result of the session, the first `finals` of
+// them final
+function newEngine(follower: ReaderFollower): { hear: (results: string[], finals?: number) => void } {
+    const handle = (follower as unknown) as {
+        handleTranscript: (key: string, transcript: string, isFinal: boolean) => void;
+    };
+    const engine = (new WebSpeechEngine({
+        onPartialTranscript: (key, transcript) => handle.handleTranscript(key, transcript, false),
+        onFinalTranscript: (key, transcript) => handle.handleTranscript(key, transcript, true),
+        onStatusChanged: () => undefined,
+        onPermanentError: () => undefined,
+    }) as unknown) as { handleResult: (event: unknown) => void };
+    return {
+        hear: (results, finals = 0) =>
+            engine.handleResult({
+                resultIndex: 0,
+                results: results.map((transcript, i) => Object.assign([{ transcript }], { isFinal: i < finals })),
+            }),
+    };
 }
 
 const lastPosition = (positions: number[]): number => (positions.length > 0 ? positions[positions.length - 1] : -1);
@@ -101,6 +123,41 @@ describe("ReaderFollowerTests", () => {
         };
         handle.handleTranscript("1-0", firstTossup.join(" "), true);
         expect(lastPosition(h.positions)).to.equal(firstTossup.length);
+    });
+
+    it("Chrome's two in-progress results never move the reader back", () => {
+        const h: IHarness = newHarness();
+        h.follower.setTargetWords(firstTossup);
+        const engine = newEngine(h.follower);
+        // The words it's sure of grow behind the newest three
+        for (let i = 1; i <= 14; i++) {
+            const sure: number = Math.max(0, i - 3);
+            engine.hear([firstTossup.slice(0, sure).join(" "), firstTossup.slice(sure, i).join(" ")].filter(Boolean));
+        }
+        expect(lastPosition(h.positions)).to.be.greaterThan(9);
+        for (let i = 1; i < h.positions.length; i++) {
+            expect(h.positions[i]).to.be.greaterThan(h.positions[i - 1]);
+        }
+    });
+
+    it("Words of the last question still in progress don't reach the next one", () => {
+        const h: IHarness = newHarness();
+        h.follower.setTargetWords(firstTossup);
+        const engine = newEngine(h.follower);
+        const old: string[] = firstTossup.slice(0, 14);
+        engine.hear([old.slice(0, 11).join(" "), old.slice(11).join(" ")]);
+
+        h.positions.length = 0;
+        h.follower.setTargetWords(secondTossup);
+        const transcripts: string[] = [];
+        const handle = (h.follower as unknown) as { callbacks: { onTranscript?: (t: string) => void } };
+        handle.callbacks.onTranscript = (t) => transcripts.push(t);
+        // The old words move between results, then are finalized in two parts, before the new question's
+        engine.hear([old.slice(0, 13).join(" "), old.slice(13).join(" ")]);
+        engine.hear([old.slice(0, 13).join(" "), [old[13], ...secondTossup.slice(0, 4)].join(" ")], 1);
+        engine.hear([old.slice(0, 13).join(" "), [old[13], ...secondTossup.slice(0, 14)].join(" ")], 1);
+        expect(transcripts[0]).to.equal(secondTossup.slice(0, 4).join(" "));
+        expect(lastPosition(h.positions)).to.be.greaterThan(9);
     });
 
     it("Follows the second tossup after a recognition session restarts (new keys)", () => {

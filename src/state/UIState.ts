@@ -1258,6 +1258,12 @@ export class UIState {
         }
     }
 
+    public setErrataPadCommentKind(kindIndex: number | undefined): void {
+        if (this.errataPad != undefined) {
+            this.errataPad.commentKind = kindIndex;
+        }
+    }
+
     public hideErrataPad(): void {
         this.errataPad = undefined;
     }
@@ -1386,6 +1392,9 @@ export interface IErrataPad {
      * 42 of 118)`), or undefined without the microphone. It only applies to the tossup.
      */
     tossupLocation: string | undefined;
+
+    /** The kind of error a comment is being written for (an index into errataKinds), while the comment box is open */
+    commentKind: number | undefined;
 }
 
 export interface IBuzzPointPlacement {

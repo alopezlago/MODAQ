@@ -25,6 +25,14 @@ export interface ISpeechEngine {
      * Returns whether it restarted.
      */
     restartIfIdle?(idleMs: number): boolean;
+
+    /**
+     * Optional: the reader is done with a question, so drop whatever the recognizer is still working through and
+     * start a fresh session, if the current one has run long enough to have a backlog. Online recognizers can fall
+     * minutes behind the reader, and what they deliver then belongs to questions already over. Returns whether it
+     * restarted.
+     */
+    restartForNextQuestion?(): boolean;
 }
 
 export interface ISpeechEngineCallbacks {

@@ -82,6 +82,16 @@ const maximumIdleRestartInMs = 30000;
 // Between ending one session and starting the next, so the browser has released the microphone
 const restartSettleInMs = 150;
 
+// The online service can fall behind: it keeps sending words, but ones spoken a minute ago, and it never catches up.
+// Someone reading aloud says two or three words a second, and a reader who pauses gets no results at all, so results
+// that keep coming (never this long apart) while the transcript grows slower than this, over this long, are a backlog.
+const backlogWindowInMs = 20000;
+const backlogMaximumGapInMs = 5000;
+const backlogWordsPerSecond = 1;
+
+// A session at least this old is replaced between questions (see restartForNextQuestion); a newer one has no backlog
+const nextQuestionSessionAgeInMs = 10000;
+
 // Which tossup words to bias recognition toward, and how much. Long words are the names and terms a recognizer
 // is most likely to get wrong without a hint.
 const maximumBiasPhrases = 100;
@@ -105,6 +115,12 @@ function getSpeechRecognitionPhraseConstructor(): ISpeechRecognitionPhraseConstr
 // fails with a "network" error. It announces itself with navigator.brave.
 export function isBraveBrowser(): boolean {
     return typeof navigator !== "undefined" && (navigator as { brave?: unknown }).brave != undefined;
+}
+
+// Chrome, Edge and other Chromium browsers. Safari recognizes on the device, so it doesn't fall behind, and on an
+// iPhone every new session chimes.
+function isChromium(): boolean {
+    return typeof navigator !== "undefined" && /Chrom(?:e|ium)\//.test(navigator.userAgent);
 }
 
 // Sessions failing with "network" before recognition has ever produced a word means the speech service can't be
@@ -169,6 +185,12 @@ export class WebSpeechEngine implements ISpeechEngine {
 
     private sessionHeard: boolean;
 
+    // How many of this session's results have been passed on as final. The ones after it are still changing.
+    private finalizedCount: number;
+
+    // The session's word count at each recent result, for noticing a backlog
+    private progress: { time: number; words: number }[];
+
     // A session with hint phrases went silent: the next ones run without them until the vocabulary changes
     private phrasesSkipped: boolean;
 
@@ -190,6 +212,8 @@ export class WebSpeechEngine implements ISpeechEngine {
         this.idleRestarts = 0;
         this.sessionUsedPhrases = false;
         this.sessionHeard = false;
+        this.finalizedCount = 0;
+        this.progress = [];
         this.phrasesSkipped = false;
     }
 
@@ -298,6 +322,40 @@ export class WebSpeechEngine implements ISpeechEngine {
         return this.restartStaleSession("Nothing heard for a while; restarting recognition...");
     }
 
+    public restartForNextQuestion(): boolean {
+        if (
+            !this.active ||
+            this.recognition == undefined ||
+            this.restartTimerId != undefined ||
+            this.processLocally ||
+            !isChromium() ||
+            !this.sessionHeard ||
+            Date.now() - this.sessionStartTime < nextQuestionSessionAgeInMs
+        ) {
+            return false;
+        }
+
+        return this.restartStaleSession("New recognition session between questions...");
+    }
+
+    // Whether results keep coming but hardly add words (see backlogWindowInMs)
+    private hasFallenBehind(now: number, words: number): boolean {
+        const last: { time: number; words: number } | undefined = this.progress[this.progress.length - 1];
+        if (last != undefined && now - last.time > backlogMaximumGapInMs) {
+            this.progress = [];
+        }
+
+        this.progress.push({ time: now, words });
+        // Keep one result from before the window, so the window is covered to its start
+        while (this.progress.length > 1 && now - this.progress[1].time >= backlogWindowInMs) {
+            this.progress.shift();
+        }
+
+        const first: { time: number; words: number } = this.progress[0];
+        const seconds: number = (now - first.time) / 1000;
+        return seconds * 1000 >= backlogWindowInMs && (words - first.words) / seconds < backlogWordsPerSecond;
+    }
+
     // Every second: a session that has delivered nothing for long enough is replaced. The wait doubles with each
     // restart in a row (8s, 16s, then every 30s) and resets as soon as anything is heard.
     private checkIdle(): void {
@@ -393,6 +451,8 @@ export class WebSpeechEngine implements ISpeechEngine {
         this.lastHeardTime = this.sessionStartTime;
         this.sessionHeard = false;
         this.sessionUsedPhrases = false;
+        this.finalizedCount = 0;
+        this.progress = [];
 
         const recognition: ISpeechRecognition = new speechRecognitionConstructor();
         recognition.continuous = true;
@@ -442,16 +502,34 @@ export class WebSpeechEngine implements ISpeechEngine {
         this.sessionHeard = true;
         this.idleRestarts = 0;
         this.networkFailures = 0;
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-            const result: ISpeechRecognitionResult = event.results[i];
-            const utteranceKey = `${this.sessionId}-${i}`;
-            const transcript: string = result[0].transcript;
 
-            if (result.isFinal) {
-                this.callbacks.onFinalTranscript(utteranceKey, transcript);
-            } else {
-                this.callbacks.onPartialTranscript(utteranceKey, transcript);
+        // Chrome reports speech in progress as two results, the words it's sure of and the newest few, and moves
+        // words from the second to the first as it goes. Taken one at a time, each event moved the reader back to
+        // the end of the first and then forward again. Together they're one utterance that grows.
+        const sessionId: number = this.sessionId;
+        while (this.finalizedCount < event.results.length && event.results[this.finalizedCount].isFinal) {
+            const index: number = this.finalizedCount;
+            this.finalizedCount++;
+            this.callbacks.onFinalTranscript(`${sessionId}-${index}`, event.results[index][0].transcript);
+        }
+
+        let words = 0;
+        const inProgress: string[] = [];
+        for (let i = 0; i < event.results.length; i++) {
+            const transcript: string = event.results[i][0].transcript.trim();
+            words += transcript.split(/\s+/).filter((word) => word !== "").length;
+            if (i >= this.finalizedCount && transcript !== "") {
+                inProgress.push(transcript);
             }
+        }
+
+        if (inProgress.length > 0) {
+            this.callbacks.onPartialTranscript(`${sessionId}-${this.finalizedCount}`, inProgress.join(" "));
+        }
+
+        // Starting over skips what it hadn't got to, which is the point: the reader is well past it
+        if (!this.processLocally && isChromium() && this.hasFallenBehind(this.lastHeardTime, words)) {
+            this.restartStaleSession("Recognition is falling behind the reader; restarting...");
         }
     }
 

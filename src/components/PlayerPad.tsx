@@ -114,7 +114,9 @@ export const PlayerPad = observer(function PlayerPad(props: IPlayerPadProps): JS
     const outOfGame: TossupQuestionController.IOutOfGamePlayer[] = TossupQuestionController.getOutOfGamePlayers(appState);
     const outBuzzedIn: TossupQuestionController.IOutOfGamePlayer | undefined = outOfGame.find((p) => p.hasBuzzer);
     const entryCycle: number = Math.min(uiState.buzzMenuState.entryCycle, uiState.cycleIndex);
-    const hintName: string | undefined = buzzedInName ?? outBuzzedIn?.name;
+    // Whoever buzzed in has C and W on their buttons already, when they have a card of their own
+    const hintName: string | undefined = compact || outBuzzedIn != undefined ? undefined : buzzedInName;
+    const otherCount: number = rows.length - (buzzedInRow != undefined ? 1 : 0);
 
     return (
         <ThemeContext.Consumer>
@@ -128,13 +130,13 @@ export const PlayerPad = observer(function PlayerPad(props: IPlayerPadProps): JS
                         }
                         role="dialog"
                         aria-label="Record buzz"
-                        style={compact && anchoredToWord ? { width: compactAnchoredWidth() } : undefined}
+                        style={compact ? { width: compactWidth(otherCount, anchoredToWord) } : undefined}
                     >
                         <div className={classes.header}>
                             <span className={classes.title}>
                                 Buzz on <strong>{word}</strong>
                             </span>
-                            <span className={classes.hint}>
+                            <span className={compact ? `${classes.hint} ${classes.compactHint}` : classes.hint}>
                                 {hintName != undefined
                                     ? `${buzzedInKeys.correct} / ${buzzedInKeys.wrong} for ${hintName} · `
                                     : ""}← → ↑ ↓ move · Esc
@@ -170,6 +172,9 @@ export const PlayerPad = observer(function PlayerPad(props: IPlayerPadProps): JS
                                         hasBuzzer={true}
                                         buzzedInKeys={buzzedInKeys}
                                     />
+                                )}
+                                {(buzzedInRow != undefined || outBuzzedIn != undefined) && otherCount > 0 && (
+                                    <div className={classes.othersHeader}>Someone else</div>
                                 )}
                                 <div className={classes.grid}>
                                     {rows
@@ -378,11 +383,13 @@ function questionColumnBounds(): Rectangle | undefined {
     return new Rectangle(rect.left, rect.right, 0, window.innerHeight);
 }
 
-// The compact pad's width when it opens on a word: the question column, up to 720px. A fixed 720px in a narrower
-// column was cut off by the callout's bounds, taking the buttons with it.
-function compactAnchoredWidth(): number {
-    const column: number = questionColumnBounds()?.width ?? 720;
-    return Math.max(240, Math.min(720, Math.floor(column)));
+// The compact pad is only as wide as its players need: one column for a few, two for a dozen, three for more. At a
+// fixed 720px the ✓ and ✗ sat far from the name they belonged to and near someone else's. Opened on a word, it also
+// stays within the question column, whose bounds would cut it (and its buttons) off.
+function compactWidth(otherCount: number, anchoredToWord: boolean): number {
+    const wanted: number = otherCount <= 5 ? 300 : otherCount <= 14 ? 460 : 660;
+    const column: number = (anchoredToWord ? questionColumnBounds()?.width : undefined) ?? wanted;
+    return Math.max(240, Math.min(wanted, Math.floor(column)));
 }
 
 // Don't let the pad's buttons take focus on click: a focused button would also be pressed by Space, the buzz
@@ -475,7 +482,18 @@ function PlayerPadSeat(props: IPlayerPadSeatProps): JSX.Element {
     );
 }
 
-// One player in the compact pad: their name, then correct and wrong, on one line. The player with the buzzer gets
+// What the big buttons of whoever buzzed in say, after their ✓ or ✗
+function BuzzedInLabel(props: { classes: IPlayerPadClassNames; text: string; shortcut: string }): JSX.Element {
+    return (
+        <>
+            <span>{props.text}</span>
+            {props.shortcut !== "" && <span className={props.classes.shortcut}>{props.shortcut}</span>}
+        </>
+    );
+}
+
+// One player in the compact pad: their name, then correct and wrong, on one line. Whoever buzzed in gets a card with
+// their name over two big buttons, so they can't be mistaken for anyone else's, and
 // the C and W keys; the first eight keep their number keys. Protest shows only once the player has buzzed.
 function PlayerPadLine(props: IPlayerPadSeatProps): JSX.Element {
     const { appState, classes, row } = props;
@@ -512,7 +530,7 @@ function PlayerPadLine(props: IPlayerPadSeatProps): JSX.Element {
                 onMouseDown={preventFocus}
                 onClick={() => TossupQuestionController.recordPlayerPadBuzz(appState, row.index, /* isCorrect */ true)}
             >
-                ✓{props.hasBuzzer && <span className={classes.shortcut}>{props.buzzedInKeys.correct}</span>}
+                ✓{props.hasBuzzer && <BuzzedInLabel classes={classes} text="Correct" shortcut={props.buzzedInKeys.correct} />}
             </button>
             <button
                 className={`${classes.lineButton} ${classes.wrongButton} ${row.isWrong ? classes.wrongChecked : ""}`}
@@ -522,7 +540,7 @@ function PlayerPadLine(props: IPlayerPadSeatProps): JSX.Element {
                 onMouseDown={preventFocus}
                 onClick={() => TossupQuestionController.recordPlayerPadBuzz(appState, row.index, /* isCorrect */ false)}
             >
-                ✗{props.hasBuzzer && <span className={classes.shortcut}>{props.buzzedInKeys.wrong}</span>}
+                ✗{props.hasBuzzer && <BuzzedInLabel classes={classes} text="Wrong" shortcut={props.buzzedInKeys.wrong} />}
             </button>
             {hasBuzz && (
                 <button
@@ -573,7 +591,7 @@ function OutOfGameLine(props: {
                 onMouseDown={preventFocus}
                 onClick={() => record(true)}
             >
-                ✓{player.hasBuzzer && <span className={classes.shortcut}>{props.buzzedInKeys.correct}</span>}
+                ✓{player.hasBuzzer && <BuzzedInLabel classes={classes} text="Correct" shortcut={props.buzzedInKeys.correct} />}
             </button>
             <button
                 className={`${classes.lineButton} ${classes.wrongButton}`}
@@ -582,7 +600,7 @@ function OutOfGameLine(props: {
                 onMouseDown={preventFocus}
                 onClick={() => record(false)}
             >
-                ✗{player.hasBuzzer && <span className={classes.shortcut}>{props.buzzedInKeys.wrong}</span>}
+                ✗{player.hasBuzzer && <BuzzedInLabel classes={classes} text="Wrong" shortcut={props.buzzedInKeys.wrong} />}
             </button>
         </div>
     );
@@ -648,6 +666,8 @@ interface IPlayerPadClassNames {
     protestChecked: string;
     shortcut: string;
     compactPad: string;
+    compactHint: string;
+    othersHeader: string;
     grid: string;
     line: string;
     lineHasBuzzer: string;
@@ -677,8 +697,9 @@ const getClassNames = memoizeFunction(
             // its content instead)
             floatingPad: {
                 position: "fixed",
-                left: "50%",
-                bottom: "16px",
+                // Clear of any strip the host keeps beside the full-screen question (Klaxon's chat)
+                left: "calc((100% - var(--modaq-focus-right, 0px)) / 2)",
+                bottom: "calc(16px + var(--modaq-focus-bottom, 0px))",
                 transform: "translateX(-50%)",
                 width: "max-content",
                 maxWidth: "calc(100vw - 32px)",
@@ -833,16 +854,27 @@ const getClassNames = memoizeFunction(
             protestChecked: {
                 background: quietColor + "30",
             },
-            // Big rooms: about 700px wide whatever the count, scrolling past half the window's height
+            // Big rooms: as wide as compactWidth says, scrolling past half the window's height
             compactPad: {
-                width: "min(720px, calc(100vw - 32px))",
                 maxHeight: "50vh",
                 overflowY: "auto",
             },
+            // On a line of its own under the title: the pad is too narrow for both
+            compactHint: {
+                order: 1,
+                flexBasis: "100%",
+            },
+            othersHeader: {
+                margin: "12px 0 4px",
+                paddingTop: "8px",
+                borderTop: "1px solid " + (theme ? theme.palette.neutralLight : "lightgray"),
+                fontSize: "12px",
+                color: quietColor,
+            },
             grid: {
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))",
-                gap: "2px 14px",
+                gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))",
+                gap: "2px 20px",
             },
             line: {
                 display: "flex",
@@ -851,12 +883,22 @@ const getClassNames = memoizeFunction(
                 minWidth: 0,
                 padding: "2px 4px",
                 borderRadius: "4px",
+                // The whole row lights up with the pointer, so it's plain whose buttons these are
+                selectors: { ":hover": { background: quietColor + "20" } },
             },
             lineHasBuzzer: {
+                flexWrap: "wrap",
+                gap: "8px",
+                maxWidth: "420px",
+                boxSizing: "border-box",
                 marginBottom: "8px",
-                padding: "6px 8px",
-                outline: "2px solid " + (theme ? theme.palette.themePrimary : "rgb(0, 120, 212)"),
-                fontSize: "15px",
+                padding: "8px 10px 10px",
+                border: "2px solid " + (theme ? theme.palette.themePrimary : "rgb(0, 120, 212)"),
+                selectors: {
+                    ":hover": { background: "transparent" },
+                    "> span:first-child": { flexBasis: "100%", fontSize: "16px" },
+                    "> button": { flex: "1 1 0", height: "36px", fontSize: "14px", fontWeight: 600 },
+                },
             },
             lineName: {
                 flex: "1 1 auto",

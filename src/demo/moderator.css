@@ -3519,21 +3519,15 @@ a.kx-crumb:hover {
     margin: 0 0 10px;
 }
 
-/* One row of labelled controls, the key under the label; two rows of two when
-   the panel is at its narrowest (it is 30vw, from 250px up to 340px). */
+/* One row of labelled controls, the key under the label. */
 .ks-controls {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 5px;
     margin-bottom: 10px;
 }
 .ks-controls.ks-two {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-@media (min-width: 601px) and (max-width: 1040px) {
-    .ks-controls {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
 }
 .ks-controls button {
     display: flex;
@@ -4143,7 +4137,51 @@ a.kx-crumb:hover {
    MODAQ covers the window with the question alone (body.modaq-focus). The buzz
    panel goes invisible with it, except what the reader must see and reach the
    moment someone buzzes: the name card, and the controls under it. Hidden
-   parents can hold visible children, so nothing in the panel is rebuilt. */
+   parents can hold visible children, so nothing in the panel is rebuilt.
+   A shootout's chat stays too, in a column of its own beside the question (under
+   it in a narrow window): MODAQ leaves the --modaq-focus-* strips uncovered. */
+body.modaq-focus:has(.klaxon-shootout .klaxon-chat) {
+    --modaq-focus-right: clamp(260px, 24vw, 380px);
+}
+body.modaq-focus .klaxon-shootout .klaxon-chat {
+    visibility: visible;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: var(--modaq-focus-right);
+    min-height: 0;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 12px 14px;
+    border-top: 0;
+    border-left: 1px solid var(--m-line, #e1dfdd);
+    background: var(--m-surface, #fff);
+}
+body.modaq-focus .klaxon-shootout .kc-logwrap {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+body.modaq-focus .klaxon-shootout .kc-log {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+    font-size: 15px;
+}
+@media (max-width: 800px) {
+    body.modaq-focus:has(.klaxon-shootout .klaxon-chat) {
+        --modaq-focus-right: 0px;
+        --modaq-focus-bottom: 30vh;
+    }
+    body.modaq-focus .klaxon-shootout .klaxon-chat {
+        top: auto;
+        left: 0;
+        width: auto;
+        height: var(--modaq-focus-bottom);
+        border-left: 0;
+        border-top: 1px solid var(--m-line, #e1dfdd);
+    }
+}
 body.modaq-focus .mod-side {
     position: fixed;
     top: 0;
@@ -4162,8 +4200,8 @@ body.modaq-focus .mod-side .klaxon-stuck {
     position: fixed;
     top: 56px;
     left: 0;
-    right: 0;
-    width: min(640px, 90vw);
+    right: var(--modaq-focus-right, 0px);
+    width: min(640px, 90vw - var(--modaq-focus-right, 0px));
     margin: 0 auto;
     box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
 }
@@ -4173,11 +4211,35 @@ body.modaq-focus .mod-side .kb-edge-flash {
 body.modaq-focus .mod-side:has(.klaxon-phase.buzzed) .klaxon-controls {
     visibility: visible;
     position: fixed;
-    bottom: 20px;
+    bottom: calc(20px + var(--modaq-focus-bottom, 0px));
     left: 0;
-    right: 0;
-    width: min(640px, 90vw);
+    right: var(--modaq-focus-right, 0px);
+    width: min(640px, 90vw - var(--modaq-focus-right, 0px));
     margin: 0 auto;
+}
+
+/* With the chat beside the question, the controls go at the top of its column:
+   at the bottom of the window they sat on the answer line. */
+@media (min-width: 801px) {
+    body.modaq-focus .mod-side:has(.klaxon-phase.buzzed) .klaxon-shootout .klaxon-controls {
+        top: 40px;
+        bottom: auto;
+        left: auto;
+        right: 0;
+        z-index: 1;
+        width: var(--modaq-focus-right);
+        box-sizing: border-box;
+        margin: 0;
+        padding: 6px 14px 10px;
+        background: var(--m-surface, #fff);
+    }
+}
+
+/* A shootout has one score: the standings beside the question, which add up the
+   packets. MODAQ's own line counts only the packet on screen, so the two never
+   agreed. Its protest warning, the next item, still shows. */
+body:has(.klaxon-shootout) .modaq-scoreboard > .ms-Stack > .ms-StackItem:first-child {
+    display: none;
 }
 
 /* People asking to join off the roster (JoinRequests in BuzzPanel). */

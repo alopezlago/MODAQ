@@ -81,14 +81,39 @@ describe("ErrataPadControllerTests", () => {
         expect(appState.errata.getErratum(1, "bonus")?.text).to.equal("Answer line issue");
         expect(appState.errata.getErratum(1, "tossup")).to.be.undefined;
     });
-    it("Other and Shift open the dialog on the note without saving it", () => {
+    it("Other asks for a comment, and needs one", () => {
+        const appState: AppState = createAppState();
+        const other: number = ErrataPadController.errataKinds.length - 1;
+        ErrataPadController.showPad(appState);
+        ErrataPadController.noteErratum(appState, other, false);
+
+        expect(appState.uiState.dialogState.visibleDialog).to.equal(ModalVisibilityStatus.None);
+        expect(appState.uiState.errataPad?.commentKind).to.equal(other);
+        ErrataPadController.saveComment(appState, "  ");
+        expect(appState.uiState.errataPad).to.not.be.undefined;
+        expect(appState.errata.getErratum(1, "tossup")).to.be.undefined;
+
+        ErrataPadController.saveComment(appState, " Map is upside down ");
+        expect(appState.uiState.errataPad).to.be.undefined;
+        expect(appState.errata.getErratum(1, "tossup")?.text).to.equal("Other: Map is upside down");
+    });
+    it("Any kind can have a comment", () => {
+        const appState: AppState = createAppState();
+        const fengShui: number = ErrataPadController.errataKinds.indexOf("Feng shui");
+        ErrataPadController.showPad(appState);
+        ErrataPadController.noteErratum(appState, fengShui, /* describe */ true);
+        expect(appState.errata.getErratum(1, "tossup")).to.be.undefined;
+        ErrataPadController.saveComment(appState, "Two painters in a row");
+        expect(appState.errata.getErratum(1, "tossup")?.text).to.equal("Feng shui: Two painters in a row");
+    });
+    it("A blank comment notes the kind, and cancelling goes back to the kinds", () => {
         const appState: AppState = createAppState();
         ErrataPadController.showPad(appState);
-        ErrataPadController.noteErratum(appState, 5, false);
-
-        expect(appState.uiState.dialogState.visibleDialog).to.equal(ModalVisibilityStatus.Errata);
-        expect(appState.uiState.dialogState.errataDialog?.text).to.equal("Other: ");
-        expect(appState.uiState.dialogState.errataDialog?.existed).to.be.false;
-        expect(appState.errata.getErratum(1, "tossup")).to.be.undefined;
+        ErrataPadController.noteErratum(appState, 0, true);
+        ErrataPadController.cancelComment(appState);
+        expect(appState.uiState.errataPad?.commentKind).to.be.undefined;
+        ErrataPadController.noteErratum(appState, 0, true);
+        ErrataPadController.saveComment(appState, "");
+        expect(appState.errata.getErratum(1, "tossup")?.text).to.equal("Grammar");
     });
 });

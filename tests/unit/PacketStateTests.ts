@@ -304,6 +304,18 @@ describe("PacketStateTests", () => {
             const points: number = tossup.getPointsAtPosition(superpowersGameFormat, 2);
             expect(points).to.equal(15);
         });
+        it("Superpower only, the rest in power: 15 to the end, in bold", () => {
+            const tossup: Tossup = new Tossup("<b>This is (+)</b> my question. For 15 points, name it.", "Answer");
+            const points: number[] = [1, 2, 8, 9].map((i) => tossup.getPointsAtPosition(superpowersGameFormat, i));
+            expect(points).to.deep.equal([20, 15, 15, 15]);
+            expect(tossup.getPointsAtPosition(superpowersGameFormat, 3, false)).to.equal(-5);
+            const words = tossup.getWords(superpowersGameFormat);
+            expect(words.every((word) => word.word.every((segment) => segment.bolded))).to.be.true;
+        });
+        it("Superpower only, for 10 points: 10 after it", () => {
+            const tossup: Tossup = new Tossup("<b>This is (+)</b> my question. For 10 points, name it.", "Answer");
+            expect(tossup.getPointsAtPosition(superpowersGameFormat, 2)).to.equal(10);
+        });
         it("Out of power and superpower", () => {
             const tossup: Tossup = new Tossup("This is (+) my (*) question", "Answer");
             const points: number = tossup.getPointsAtPosition(superpowersGameFormat, 3);

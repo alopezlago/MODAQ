@@ -132,8 +132,31 @@ export class Tossup implements IQuestion {
             return wordIndex >= lastWord.wordIndex ? 0 : format.negValue;
         }
 
-        // Not in power, so return the default value
-        return 10;
+        // Not before a mark: the default value, unless the rest of the question is in power
+        return this.getRestOfQuestionPower(format) ?? 10;
+    }
+
+    /**
+     * Some sets keep a hard question in power to its end: it has the superpower mark but no power mark, and asks
+     * "For 15 points, name...". What a correct buzz after the last mark is worth then, or undefined for any other
+     * question (a superpower mark alone, with "For 10 points", still drops to 10).
+     */
+    private getRestOfQuestionPower(format: IGameFormat): number | undefined {
+        const isMarked = (index: number): boolean => this.question.includes(format.powers[index].marker.trim());
+        for (let i = 1; i < format.powers.length; i++) {
+            if (isMarked(i)) {
+                continue;
+            }
+
+            const points: number = format.powers[i].points;
+            const spelled: string = points === 15 ? "|fifteen" : points === 20 ? "|twenty" : "";
+            const text: string = this.question.replace(/<[^>]*>/g, "");
+            return isMarked(i - 1) && new RegExp(`\\bfor (?:${points}${spelled}) points\\b`, "i").test(text)
+                ? points
+                : undefined;
+        }
+
+        return undefined;
     }
 
     /**
@@ -225,10 +248,19 @@ export class Tossup implements IQuestion {
     }
 
     private formattedQuestionText(format: IGameFormat): IFormattedText[][] {
-        // Include the ■ to give an end of question marker
-        return FormattedTextParser.splitFormattedTextIntoWords(this.question, {
+        const words: IFormattedText[][] = FormattedTextParser.splitFormattedTextIntoWords(this.question, {
             pronunciationGuideMarkers: format.pronunciationGuideMarkers,
-        }).concat([[{ text: "■END■", bolded: true, emphasized: false, required: false, pronunciation: false }]]);
+        });
+
+        // Power is read in bold, so a question in power to its end is bold to its end
+        if (this.getRestOfQuestionPower(format) != undefined) {
+            for (const segment of words.flat()) {
+                segment.bolded = true;
+            }
+        }
+
+        // Include the ■ to give an end of question marker
+        return words.concat([[{ text: "■END■", bolded: true, emphasized: false, required: false, pronunciation: false }]]);
     }
 }
 

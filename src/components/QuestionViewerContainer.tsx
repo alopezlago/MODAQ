@@ -30,6 +30,16 @@ export const QuestionViewerContainer = observer(function QuestionViewerContainer
         window.addEventListener("resize", onResize);
         return () => window.removeEventListener("resize", onResize);
     }, [focus]);
+    // The host page can restyle itself around focus mode (Klaxon keeps its buzz card and a shootout's chat on screen).
+    // Before the fit below measures anything: the host may take some of the window's width or height.
+    React.useLayoutEffect(() => {
+        if (!focus) {
+            return undefined;
+        }
+
+        document.body.classList.add("modaq-focus");
+        return () => document.body.classList.remove("modaq-focus");
+    }, [focus]);
     React.useLayoutEffect(() => {
         const uiState = appState.uiState;
         if (!focus) {
@@ -49,7 +59,8 @@ export const QuestionViewerContainer = observer(function QuestionViewerContainer
             return;
         }
 
-        const available: number = window.innerHeight - body.getBoundingClientRect().top - 24;
+        const bottom: number = body.parentElement?.getBoundingClientRect().bottom ?? window.innerHeight;
+        const available: number = bottom - body.getBoundingClientRect().top - 24;
         const needed: number = tossup.getBoundingClientRect().height;
         const current: number = Math.min(uiState.focusScale, uiState.focusFit ?? uiState.focusScale);
         if (needed > available && current > 1) {
@@ -61,13 +72,11 @@ export const QuestionViewerContainer = observer(function QuestionViewerContainer
         }
     });
 
-    // The host page can restyle itself around focus mode (Klaxon keeps only its buzz card on screen)
     React.useEffect(() => {
         if (!focus) {
             return undefined;
         }
 
-        document.body.classList.add("modaq-focus");
         // Escape leaves, unless it already did something: closing the buzz menu, the errata pad or a dialog
         const onKeyDown = (event: KeyboardEvent): void => {
             const uiState = appState.uiState;
@@ -82,10 +91,7 @@ export const QuestionViewerContainer = observer(function QuestionViewerContainer
             }
         };
         window.addEventListener("keydown", onKeyDown);
-        return () => {
-            document.body.classList.remove("modaq-focus");
-            window.removeEventListener("keydown", onKeyDown);
-        };
+        return () => window.removeEventListener("keydown", onKeyDown);
     }, [focus, appState]);
 
     if (!appState.activeGame.isLoaded) {
@@ -147,10 +153,14 @@ interface IQuestionViewerContainerClassNames {
 
 const getClassNames = (): IQuestionViewerContainerClassNames =>
     mergeStyleSets({
-        // Over the whole window, under the menus and dialogs (Fluent layers sit far above this)
+        // Over the whole window, under the menus and dialogs (Fluent layers sit far above this), less any strip the
+        // host page keeps for itself on the right or at the bottom (Klaxon's chat)
         focusOverlay: {
             position: "fixed",
-            inset: 0,
+            top: 0,
+            left: 0,
+            right: "var(--modaq-focus-right, 0px)",
+            bottom: "var(--modaq-focus-bottom, 0px)",
             zIndex: 2000,
             display: "flex",
             flexDirection: "column",
@@ -168,7 +178,7 @@ const getClassNames = (): IQuestionViewerContainerClassNames =>
         },
         focusSpacer: { flex: 1 },
         focusBody: {
-            width: "min(1200px, 94vw)",
+            width: "min(1200px, 94%)",
             margin: "0 auto",
             padding: "0 0 80px",
         },
