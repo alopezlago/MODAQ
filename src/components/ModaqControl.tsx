@@ -677,7 +677,12 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
                                 appState.game.gameFormat.tossupsOnly !== true &&
                                 appState.game.packet.bonuses.length > 0;
                             const protests: IGameUpdateProtest[] = [];
-                            appState.game.playableCycles.forEach((cycle, i) => {
+                            const game = appState.game;
+                            game.playableCycles.forEach((cycle, i) => {
+                                const bonusInPlay: boolean =
+                                    hasBonuses &&
+                                    (i < game.gameFormat.regulationTossupCount ||
+                                        game.gameFormat.overtimeIncludesBonuses);
                                 for (const p of cycle.tossupProtests ?? []) {
                                     protests.push({
                                         cycle: i + 1,
@@ -686,6 +691,16 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
                                         question: p.questionIndex + 1,
                                         position: p.position + 1,
                                         givenAnswer: p.givenAnswer ?? "",
+                                        value: game.packet.tossups[p.questionIndex]?.getPointsAtPosition(
+                                            game.gameFormat,
+                                            p.position
+                                        ),
+                                        bonusValue: bonusInPlay
+                                            ? game.packet.bonuses[game.getBonusIndex(i)]?.parts.reduce(
+                                                  (total, part) => total + part.value,
+                                                  0
+                                              ) ?? 0
+                                            : 0,
                                     });
                                 }
                                 for (const p of cycle.bonusProtests ?? []) {
@@ -696,6 +711,7 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
                                         question: p.questionIndex + 1,
                                         part: p.partIndex + 1,
                                         givenAnswer: p.givenAnswer ?? "",
+                                        value: game.packet.bonuses[p.questionIndex]?.parts[p.partIndex]?.value,
                                     });
                                 }
                             });
@@ -965,6 +981,8 @@ export interface IGameUpdateProtest {
     part?: number; // 1-based bonus part
     position?: number; // 1-based word index of the buzz (tossup protests)
     givenAnswer: string;
+    value?: number; // what the answer was worth, had it been right: the tossup where it was given, or the bonus part
+    bonusValue?: number; // the most the bonus after a tossup could pay
 }
 
 /**
