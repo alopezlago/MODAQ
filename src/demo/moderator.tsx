@@ -87,6 +87,7 @@ function gameFormatFor(format: ITournamentFormat | undefined): IGameFormat | und
         ...GameFormats.ACFGameFormat,
         powers,
         negValue,
+        regulationTossupCount: format.tossupsPerGame || GameFormats.ACFGameFormat.regulationTossupCount,
         // A tournament without bonuses reads tossups only, so no bonus belongs on screen
         tossupsOnly: !format.hasBonuses,
         displayName: format.tossupScheme + (format.hasBonuses ? "" : " (no bonuses)"),
@@ -1637,6 +1638,15 @@ function ModeratorBody(): JSX.Element {
             packetName = sources?.[roundLabel] || roundLabel;
         } catch {
             /* the round label it is */
+        }
+
+        // The director may have changed the format since this page loaded.
+        if (tournament) {
+            try {
+                format = (await KlaxonApi.getTournament(tournament.code)).format ?? format;
+            } catch {
+                /* the one this page has */
+            }
         }
 
         // Teams come from Klaxon's lobby in a tournament; otherwise MODAQ's New
