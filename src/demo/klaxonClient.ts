@@ -287,11 +287,13 @@ export function readCredentials(code: string): { token: string | null; role: str
     const role = staffRole === "co-reader" ? "co-reader" : "reader";
     // Its own id, not the player one: a moderator tab must never take over
     // the same browser's player in this room (Klaxon's util.js staffPlayerId).
-    let stored = bz("staffPlayerId");
+    // A secret: the id the room sees is the one the join answers with.
+    let stored = bz("staffPlayerSecret");
     if (stored == null) {
-        const c = crypto as { randomUUID?: () => string };
-        stored = c.randomUUID ? c.randomUUID() : String(Date.now());
-        localStorage.setItem("bz_staffPlayerId", stored);
+        stored = Array.from(crypto.getRandomValues(new Uint8Array(24)))
+            .map((b) => b.toString(16).padStart(2, "0"))
+            .join("");
+        localStorage.setItem("bz_staffPlayerSecret", stored);
     }
     return {
         token: bz("staffToken:" + code),
@@ -410,7 +412,9 @@ export class KlaxonClient {
     public readonly code: string;
     public readonly token: string | null;
     public readonly role: string;
+    // What this browser joins with (a secret), and who that makes it in the room.
     private readonly playerId: string;
+    private memberId = "";
     private readonly name: string;
     private socket: KlaxonSocket | undefined;
     private readonly listeners: StateListener[] = [];
@@ -563,6 +567,7 @@ export class KlaxonClient {
                     },
                     (resp: {
                         ok?: boolean;
+                        playerId?: string;
                         state?: IPublicRoomState;
                         staffDenied?: boolean;
                         denyReason?: string;
@@ -587,6 +592,7 @@ export class KlaxonClient {
                             reject(error);
                             return;
                         }
+                        this.memberId = resp.playerId ?? "";
                         // The server may have restarted since we last sent it the
                         // packet: the next push carries it again.
                         this.serverPacket = undefined;
@@ -798,7 +804,7 @@ export class KlaxonClient {
     // box can put a refused message back rather than swallowing it.
     // Who this page is in the room, for telling which chat lines name it.
     public get myId(): string {
-        return this.playerId;
+        return this.memberId;
     }
 
     public chatSay(text: string): Promise<{ ok?: boolean; error?: string }> {
