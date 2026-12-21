@@ -161,7 +161,23 @@ export function getPlayerNote(question: string): string | undefined {
     if (hasModeratorNote(question)) {
         return undefined;
     }
+    const read: { notes: string[]; rest: string } | undefined = readNotes(question);
+    const joined: string = read == undefined ? "" : read.notes.join(" ");
+    return joined === "" || joined.length > maximumNoteLength ? undefined : joined;
+}
 
+/**
+ * The tossup's text after any notes to players at its start, as plain text (no markup), or undefined when it isn't
+ * clear where the notes end. Notes in brackets that aren't for players are left in.
+ */
+export function getQuestionAfterNotes(question: string): string | undefined {
+    const read: { notes: string[]; rest: string } | undefined = readNotes(question);
+    return read == undefined ? undefined : plain(read.rest);
+}
+
+// The notes at the start of a tossup, and the text after them (from where the question itself starts), or undefined
+// when it isn't clear where the notes end
+function readNotes(question: string): { notes: string[]; rest: string } | undefined {
     // A question number, or the ~ and * some packets mark notes with, can come first
     let rest: string = toText(question).replace(/^([\u0001\u0002\s]*)\d{1,2}[.)]\s+/, "$1");
     const notes: string[] = [];
@@ -245,8 +261,7 @@ export function getPlayerNote(question: string): string | undefined {
         rest = next;
     }
 
-    const joined: string = notes.join(" ");
-    return joined === "" || joined.length > maximumNoteLength ? undefined : joined;
+    return { notes, rest };
 }
 
 // The text after its first `count` characters, not counting spaces and the italics marks

@@ -2,6 +2,7 @@ import * as React from "react";
 
 import { ITossupBeingRead } from "../components/ModaqControl";
 import { getPlayerNote } from "../parser/PlayerNote";
+import { getTossupIdentifier } from "../parser/TossupIdentifier";
 import { IPublicRoomState, KlaxonClient } from "./klaxonClient";
 
 // How long to wait for the room to show a note before offering it again: the server shows it once MODAQ's (debounced)
@@ -23,6 +24,60 @@ export function PlayerNotePrompt(props: {
         () => (isOn && question != undefined ? getPlayerNote(question) : undefined),
         [isOn, question]
     );
+    return (
+        <ShowToPlayers
+            client={client}
+            tossup={tossup}
+            text={note}
+            shown={state?.playerNote}
+            action="player_note"
+            ask="Show players this note?"
+            failed="Couldn't show the note."
+        />
+    );
+}
+
+// What the tossup asks for ("This poet"), above the question when the room shows it to its players (the
+// playerIdentifiers setting). Only the first one in the question, and nothing when that isn't certain (see
+// getTossupIdentifier). Players see nothing until the moderator presses Show to players, on each tossup.
+export function IdentifierPrompt(props: {
+    client: KlaxonClient;
+    state: IPublicRoomState | undefined;
+    tossup: ITossupBeingRead | undefined;
+}): JSX.Element | null {
+    const { client, state, tossup } = props;
+    const isOn: boolean = state?.playerIdentifiers === true;
+    const question: string | undefined = tossup?.question;
+    const identifier: string | undefined = React.useMemo(
+        () => (isOn && question != undefined ? getTossupIdentifier(question) : undefined),
+        [isOn, question]
+    );
+    return (
+        <ShowToPlayers
+            client={client}
+            tossup={tossup}
+            text={identifier}
+            shown={state?.playerIdentifier}
+            action="player_identifier"
+            ask="Show players what this asks for?"
+            failed="Couldn't show it."
+        />
+    );
+}
+
+// Offers one line to the players for this tossup, and shows or hides it when the moderator says
+function ShowToPlayers(props: {
+    client: KlaxonClient;
+    tossup: ITossupBeingRead | undefined;
+    text: string | undefined;
+    shown: { question: number; text: string } | null | undefined;
+    action: "player_note" | "player_identifier";
+    ask: string;
+    failed: string;
+}): JSX.Element | null {
+    const { client, tossup, action } = props;
+    const note: string | undefined = props.text;
+    const question: string | undefined = tossup?.question;
     const questionNumber: number | undefined = tossup?.questionNumber;
     const key = `${questionNumber}|${question}`;
 
@@ -30,7 +85,7 @@ export function PlayerNotePrompt(props: {
     const [skippedKey, setSkippedKey] = React.useState<string | undefined>(undefined);
     const [error, setError] = React.useState("");
 
-    const shown = state?.playerNote ?? undefined;
+    const shown = props.shown ?? undefined;
     const isShownHere: boolean = shown != undefined && shown.question === questionNumber;
     const isShown: boolean = isShownHere && shown?.text === note;
 
@@ -38,9 +93,9 @@ export function PlayerNotePrompt(props: {
     const isStale: boolean = tossup != undefined && isShownHere && !isShown;
     React.useEffect(() => {
         if (isStale) {
-            client.massinger({ action: "player_note", show: false });
+            client.massinger({ action, show: false });
         }
-    }, [client, isStale]);
+    }, [client, isStale, action]);
 
     React.useEffect(() => {
         setPendingKey(undefined);
@@ -75,18 +130,18 @@ export function PlayerNotePrompt(props: {
         setSkippedKey(undefined);
         setPendingKey(key);
         void client
-            .massinger({ action: "player_note", show: true, question: questionNumber, text: note })
+            .massinger({ action, show: true, question: questionNumber, text: note })
             .then((res) => {
                 if (res?.error != undefined) {
                     setPendingKey(undefined);
-                    setError("Couldn't show the note.");
+                    setError(props.failed);
                 }
             });
     };
     const hide = (): void => {
         setPendingKey(undefined);
         setSkippedKey(key);
-        void client.massinger({ action: "player_note", show: false });
+        void client.massinger({ action, show: false });
     };
 
     const isPending: boolean = pendingKey === key && !isShown;
@@ -94,7 +149,7 @@ export function PlayerNotePrompt(props: {
     return (
         <div className={"kx-pnote" + (isShown ? " kx-pnote-on" : isSkipped ? " kx-pnote-off" : "")} role="status">
             <span className="kx-pnote-label">
-                {isShown ? "Players see" : isSkipped ? "Not shown to players" : "Show players this note?"}
+                {isShown ? "Players see" : isSkipped ? "Not shown to players" : props.ask}
             </span>
             <span className="kx-pnote-text">{note}</span>
             {error !== "" && <span className="kx-pnote-error">{error}</span>}

@@ -12,7 +12,7 @@ import {
     ITossupBeingRead,
     ModaqControl,
 } from "../components/ModaqControl";
-import { PlayerNotePrompt } from "./PlayerNotePrompt";
+import { IdentifierPrompt, PlayerNotePrompt } from "./PlayerNotePrompt";
 import { IHostSettings } from "../state/IHostSettings";
 import { PACKET_ACCEPT, readPacketFile, packetName as fileStem } from "./packetFile";
 import { PacketDrop } from "./PacketDrop";
@@ -935,7 +935,12 @@ function KlaxonModaq(
         <ModaqControl
             {...props}
             onTossupChange={setTossup}
-            aboveTossup={<PlayerNotePrompt client={room.client} state={room.state} tossup={tossup} />}
+            aboveTossup={
+                <>
+                    <IdentifierPrompt client={room.client} state={room.state} tossup={tossup} />
+                    <PlayerNotePrompt client={room.client} state={room.state} tossup={tossup} />
+                </>
+            }
             belowTossup={<SubmittedAnswers state={room.state} client={room.client} question={tossup?.questionNumber} />}
             protestRequest={protestRequest}
             onProtestRequestResult={onProtestRequestResult}

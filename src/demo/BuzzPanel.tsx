@@ -1921,11 +1921,11 @@ export function JoinRequests(props: { client: KlaxonClient; state: IPublicRoomSt
         setTimeout(() => setNotes((n) => n.filter((x) => x !== text)), 20000);
     };
 
-    const approve = async (m: IRoomMember, name: string): Promise<void> => {
+    const approve = async (m: IRoomMember, name: string, same = false): Promise<void> => {
         const team = m.team ?? "";
         // (So the watch below doesn't also put them in while this does.)
         asked.current[seatKey(team, name)] = { at: Date.now(), tries: 1 };
-        const r = (await client.massinger({ action: "approve_join", playerId: m.id, name, team })) as {
+        const r = (await client.massinger({ action: "approve_join", playerId: m.id, name, team, same })) as {
             ok?: boolean;
             error?: string;
             team?: string;
@@ -1933,6 +1933,10 @@ export function JoinRequests(props: { client: KlaxonClient; state: IPublicRoomSt
             playing?: boolean;
         };
         if (!r?.ok || r.player == undefined || r.team == undefined) {
+            if (r?.error === "name_taken") {
+                note(`Someone here is already ${name}. Add them under a different name, or choose "or they are…" if it's the same person.`);
+                return;
+            }
             note(r?.error === "no_request" ? `${m.name}: already answered.` : `Couldn't add ${m.name} (${r?.error ?? "no answer"}).`);
             return;
         }
@@ -1995,6 +1999,11 @@ export function JoinRequests(props: { client: KlaxonClient; state: IPublicRoomSt
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [joiningKey, tick]);
 
+    const approveSame = async (m: IRoomMember): Promise<void> => {
+        const r = await client.massinger({ action: "approve_join", playerId: m.id, same: true });
+        note(r?.ok ? `${m.sameAs?.name ?? m.name} is on another device.` : `Couldn't let that device in (${r?.error ?? "no answer"}).`);
+    };
+
     const deny = async (m: IRoomMember): Promise<void> => {
         const r = await client.massinger({ action: "deny_join", playerId: m.id });
         note(r?.ok ? `Turned ${m.name} away.` : `Couldn't turn ${m.name} away (${r?.error ?? "no answer"}).`);
@@ -2009,6 +2018,22 @@ export function JoinRequests(props: { client: KlaxonClient; state: IPublicRoomSt
             {pending.length > 0 && <h3>{pending.length === 1 ? "Asking to join" : `Asking to join (${pending.length})`}</h3>}
             {pending.map((m) => {
                 const team = m.team ?? "";
+                if (m.sameAs != undefined) {
+                    return (
+                        <div key={m.id} className="kjr-row">
+                            <div>
+                                Another device says it is <strong>{m.sameAs.name}</strong>
+                                {team ? ` · ${team}` : ""}, who is already in this room
+                            </div>
+                            <div className="kjr-actions">
+                                <button className="kjr-add" onClick={() => void approveSame(m)}>
+                                    Same person
+                                </button>
+                                <button onClick={() => void deny(m)}>Turn away</button>
+                            </div>
+                        </div>
+                    );
+                }
                 const taken = new Set(
                     (state?.members ?? []).filter((x) => x.role === "player" && x.rosterTeam === team).map((x) => x.rosterPlayer)
                 );
@@ -2036,7 +2061,7 @@ export function JoinRequests(props: { client: KlaxonClient; state: IPublicRoomSt
                                 <select
                                     value=""
                                     aria-label={`${m.name} is really…`}
-                                    onChange={(e) => e.target.value && void approve(m, e.target.value)}
+                                    onChange={(e) => e.target.value && void approve(m, e.target.value, taken.has(e.target.value))}
                                 >
                                     <option value="">or they are…</option>
                                     {roster.map((p) => (

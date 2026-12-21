@@ -57,6 +57,9 @@ export interface IRoomMember {
     // role "pending": asked to join a tournament room off its roster, waiting
     // for the moderator (see JoinRequests in BuzzPanel). Since when.
     requestedAt?: number | null;
+    // Says it is a player who is already here (`id`), on another device. Two people must never share a name, so the
+    // moderator (or that player) has to confirm it.
+    sameAs?: { id: string; name: string };
 }
 
 export interface IRoomSettings {
@@ -200,6 +203,9 @@ export interface IPublicRoomState {
     // Whether players are shown a tossup's note to players, and the one on their screens now (see PlayerNotePrompt).
     playerNotes?: boolean;
     playerNote?: { question: number; text: string } | null;
+    // The same for what a tossup asks for ("This poet"): see IdentifierPrompt.
+    playerIdentifiers?: boolean;
+    playerIdentifier?: { question: number; text: string } | null;
     // Teams whose phones said "We're in the room" (in-person tournaments).
     teamsHere?: string[];
 }
