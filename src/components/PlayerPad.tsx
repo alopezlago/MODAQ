@@ -248,7 +248,9 @@ function PlayerPadSeat(props: IPlayerPadSeatProps): JSX.Element {
                 title={
                     hasBuzz
                         ? row.hasProtest
-                            ? "Remove protest"
+                            ? appState.uiState.customProtest
+                                ? "This buzz was protested"
+                                : "Remove protest"
                             : "Protest this buzz"
                         : "Only a player who buzzed can protest"
                 }

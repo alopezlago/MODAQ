@@ -11,6 +11,7 @@ import * as React from "react";
 import { observer } from "mobx-react-lite";
 import { ContextualMenu, ContextualMenuItemType, IContextualMenuItem } from "@fluentui/react/lib/ContextualMenu";
 
+import * as CustomProtestDialogController from "./dialogs/CustomProtestDialogController";
 import * as PlayerUtils from "../state/PlayerUtils";
 import { Player } from "../state/TeamState";
 import { Cycle } from "../state/Cycle";
@@ -79,8 +80,12 @@ function getPlayerMenuItems(props: IBuzzMenuProps, theme: Theme | undefined, tea
             ) >= 0;
         const isProtestChecked: boolean =
             (isCorrectChecked || isWrongChecked) &&
-            props.cycle.tossupProtests != undefined &&
-            props.cycle.tossupProtests.findIndex((protest) => protest.teamName === player.teamName) >= 0;
+            CustomProtestDialogController.hasTossupProtest(
+                props.appState,
+                props.cycle,
+                props.tossupNumber - 1,
+                player.teamName
+            );
 
         const buzzMenuItemData: IBuzzMenuItemData = { props, player };
 
@@ -250,11 +255,13 @@ function onProtestClicked(
 
     const { props, player } = { ...item.data };
 
-    if (item.checked) {
-        props.appState.uiState.showRemoveTossupProtestDialog(props.cycle, player.teamName);
-    } else if (item.checked === false) {
-        props.appState.uiState.setPendingTossupProtest(player.teamName, props.tossupNumber - 1, props.wordIndex);
-    }
+    CustomProtestDialogController.openTossupProtest(
+        props.appState,
+        props.cycle,
+        player.teamName,
+        props.tossupNumber - 1,
+        props.wordIndex
+    );
 }
 
 function isBuzzMenuItemData(data: IBuzzMenuItemData | undefined): data is IBuzzMenuItemData {

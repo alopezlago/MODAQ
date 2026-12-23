@@ -1,4 +1,5 @@
 import React from "react";
+import * as CustomProtestDialogController from "./dialogs/CustomProtestDialogController";
 import { AppState } from "../state/AppState";
 import { Cycle } from "../state/Cycle";
 import { IBuzzPointPlacement } from "../state/IBuzzPointPlacement";
@@ -558,9 +559,7 @@ export function getPlayerBuzzState(appState: AppState, player: Player): IPlayerB
         isWrong: wrongBuzz != undefined,
         buzzPosition: (correctBuzz ?? wrongBuzz)?.marker.position ?? -1,
         buzzPoints: (correctBuzz ?? wrongBuzz)?.marker.points ?? 0,
-        hasProtest:
-            cycle.tossupProtests != undefined &&
-            cycle.tossupProtests.some((protest) => protest.teamName === player.teamName),
+        hasProtest: CustomProtestDialogController.hasTossupProtest(appState, cycle, tossupIndex, player.teamName),
     };
 }
 
@@ -582,15 +581,13 @@ export function togglePlayerPadProtest(appState: AppState, playerIndex: number):
     }
 
     cancelBuzzPointPlacement(appState);
-    if (buzzState.hasProtest) {
-        uiState.showRemoveTossupProtestDialog(cycle, player.teamName);
-    } else {
-        uiState.setPendingTossupProtest(
-            player.teamName,
-            appState.activeGame.getTossupIndex(uiState.cycleIndex),
-            buzzState.buzzPosition
-        );
-    }
+    CustomProtestDialogController.openTossupProtest(
+        appState,
+        cycle,
+        player.teamName,
+        appState.activeGame.getTossupIndex(uiState.cycleIndex),
+        buzzState.buzzPosition
+    );
 }
 
 export function throwOutTossup(appState: AppState, cycle: Cycle, tossupNumber: number): void {

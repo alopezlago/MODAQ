@@ -5,6 +5,13 @@ import { IGameFormat as gameFormat } from "./src/state/IGameFormat";
 import { IBonus as bonus, IPacket as packet, ITossup as tossup } from "./src/state/IPacket";
 import { IPlayer as player } from "./src/state/TeamState";
 import { ModaqControl as control, IModaqControlProps as controlProps } from "./src/components/ModaqControl";
+import {
+    ICustomProtest as customProtest,
+    IProtest as protest,
+    IProtestSwing as protestSwing,
+    ISubmittedProtest as submittedProtest,
+    ProtestNature as protestNature,
+} from "./src/state/CustomProtest";
 import { IHostSettings as hostSettings } from "./src/state/IHostSettings";
 import { IViewSettings as viewSettings } from "./src/state/IViewSettings";
 import {
@@ -19,6 +26,16 @@ import { IResult } from "./src/IResult";
 export const ModaqControl = control;
 
 export type IModaqControlProps = controlProps;
+
+export type ICustomProtest = customProtest;
+
+export type IProtest = protest;
+
+export type IProtestSwing = protestSwing;
+
+export type ISubmittedProtest = submittedProtest;
+
+export type ProtestNature = protestNature;
 
 export type IHostSettings = hostSettings;
 

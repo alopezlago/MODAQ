@@ -2,6 +2,7 @@ import * as React from "react";
 import { observer } from "mobx-react-lite";
 
 import * as TossupProtestDialogController from "./TossupProtestDialogController";
+import { CustomProtestDialog } from "./CustomProtestDialog";
 import { ProtestDialogBase } from "./ProtestDialogBase";
 import { UIState } from "../../state/UIState";
 import { Cycle } from "../../state/Cycle";
@@ -23,6 +24,17 @@ export const TossupProtestDialog = observer(function TossupProtestDialog(
     if (uiState.pendingTossupProtestEvent == undefined) {
         // Nothing to render if there's no pending protest event.
         return <></>;
+    }
+
+    if (uiState.customProtest != undefined) {
+        return (
+            <CustomProtestDialog
+                appState={props.appState}
+                customProtest={uiState.customProtest}
+                target={{ type: "tossup", cycle: props.cycle, event: uiState.pendingTossupProtestEvent }}
+                visibilityStatus={ModalVisibilityStatus.TossupProtest}
+            />
+        );
     }
 
     return (

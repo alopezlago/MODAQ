@@ -1,5 +1,5 @@
 import { assertNever } from "@fluentui/react";
-import { makeAutoObservable } from "mobx";
+import { makeAutoObservable, observable } from "mobx";
 import { ignore } from "mobx-sync";
 
 import * as GameFormats from "./GameFormats";
@@ -20,6 +20,7 @@ import { DialogState } from "./DialogState";
 import { IGameFormat } from "./IGameFormat";
 import { BuzzMenuState } from "./BuzzMenuState";
 import { ICustomExport } from "./CustomExport";
+import { ICustomProtest } from "./CustomProtest";
 import { ModalVisibilityStatus } from "./ModalVisibilityStatus";
 import { IPacketParseStatus } from "./IPacketParseStatus";
 import { IPacket } from "./IPacket";
@@ -68,6 +69,10 @@ export class UIState {
 
     @ignore
     public exportRoundNumber: number;
+
+    // Injected by the host. If provided, protests are collected with a longer form and sent to the host.
+    @ignore
+    public customProtest: ICustomProtest | undefined;
 
     // Default should be to always show bonuses. This setting didn't exist before, so use hide instead of show
     public hideBonusOnDeadTossup: boolean;
@@ -203,7 +208,8 @@ export class UIState {
     public yappServiceUrl: string | undefined;
 
     constructor() {
-        makeAutoObservable(this);
+        // The host owns customProtest, so keep its reference instead of making a deep observable copy
+        makeAutoObservable(this, { customProtest: observable.ref });
 
         this.buildVersion = undefined;
         this.cycleIndex = 0;
@@ -213,6 +219,7 @@ export class UIState {
         this.customExportOptions = undefined;
         this.customExportIntervalId = undefined;
         this.customExportStatus = undefined;
+        this.customProtest = undefined;
         this.exportRoundNumber = 1;
         this.hideBonusOnDeadTossup = false;
         this.hideNewGame = false;
@@ -619,6 +626,10 @@ export class UIState {
 
     public setCustomExportStatus(status: string | undefined): void {
         this.customExportStatus = status;
+    }
+
+    public setCustomProtest(customProtest: ICustomProtest | undefined): void {
+        this.customProtest = customProtest;
     }
 
     public setExportRoundNumber(newRoundNumber: number): void {

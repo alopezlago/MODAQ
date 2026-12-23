@@ -3,11 +3,13 @@ import { observer } from "mobx-react-lite";
 import { Label } from "@fluentui/react";
 
 import * as BonusProtestDialogController from "./BonusProtestDialogController";
+import { CustomProtestDialog } from "./CustomProtestDialog";
 import { ProtestDialogBase } from "./ProtestDialogBase";
 import { Cycle } from "../../state/Cycle";
 import { IBonusProtestEvent } from "../../state/Events";
 import { Bonus } from "../../state/PacketState";
 import { AppState } from "../../state/AppState";
+import { ICustomProtest } from "../../state/CustomProtest";
 import { ModalVisibilityStatus } from "../../state/ModalVisibilityStatus";
 
 export const BonusProtestDialog = observer(function BonusProtestDialog(props: IBonusProtestDialogProps): JSX.Element {
@@ -21,6 +23,18 @@ export const BonusProtestDialog = observer(function BonusProtestDialog(props: IB
     if (protestEvent == undefined) {
         // We shouldn't be showing anything if there's no pending bonus protest. Return undefined.
         return <></>;
+    }
+
+    const customProtest: ICustomProtest | undefined = props.appState.uiState.customProtest;
+    if (customProtest != undefined) {
+        return (
+            <CustomProtestDialog
+                appState={props.appState}
+                customProtest={customProtest}
+                target={{ type: "bonus", cycle: props.cycle, event: protestEvent }}
+                visibilityStatus={ModalVisibilityStatus.BonusProtest}
+            />
+        );
     }
 
     return (
