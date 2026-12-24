@@ -1,4 +1,5 @@
 import React from "react";
+import { runInAction } from "mobx";
 import * as ModeratorShortcuts from "../state/ModeratorShortcuts";
 import { AppState } from "../state/AppState";
 import { Cycle } from "../state/Cycle";
@@ -730,6 +731,60 @@ export function recordOutOfGameBuzz(
     return index >= 0 ? recordPlayerPadBuzz(appState, index, isCorrect) : false;
 }
 
+/**
+ * Records a ruling from the phone view: this player, at this word, right or wrong. Someone who isn't in the game at
+ * this tossup is put in from tossup 1 first. `replacing` is the ruling being changed, if it's a change; it goes. One
+ * step for undo, whatever it takes.
+ */
+export function recordRuling(
+    appState: AppState,
+    who: { name: string; teamName: string },
+    wordIndex: number,
+    isCorrect: boolean,
+    replacing?: { name: string; teamName: string }
+): Player | undefined {
+    const game = appState.activeGame;
+    const cycleIndex: number = appState.uiState.cycleIndex;
+    const cycle: Cycle | undefined = game.cycles[cycleIndex];
+    if (cycle == undefined || wordIndex < 0 || wordIndex > getLastBuzzableIndex(appState)) {
+        return undefined;
+    }
+
+    return runInAction(() => {
+        const same = (a: { name: string; teamName: string }, b: { name: string; teamName: string }): boolean =>
+            a.name === b.name && a.teamName === b.teamName;
+        if (replacing != undefined && !same(replacing, who)) {
+            removeRuling(appState, replacing);
+        }
+
+        const active: Player | undefined = getOrderedPlayers(appState).find((player) => same(player, who));
+        const player: Player = active ?? game.enterPlayerFrom(who.name, who.teamName, 0);
+        const recorded: boolean = toggleTossupBuzz(
+            appState,
+            player,
+            wordIndex,
+            isCorrect,
+            /* isPositionAssumed */ false,
+            /* alwaysRecord */ true
+        );
+        return recorded ? player : undefined;
+    });
+}
+
+/** Takes back whatever this player was ruled on this tossup. */
+export function removeRuling(appState: AppState, who: { name: string; teamName: string }): void {
+    const cycle: Cycle | undefined = appState.activeGame.cycles[appState.uiState.cycleIndex];
+    if (cycle == undefined) {
+        return;
+    }
+
+    if (cycle.correctBuzz != undefined && PlayerUtils.playersEqual(cycle.correctBuzz.marker.player, who as Player)) {
+        cycle.removeCorrectBuzz();
+    } else {
+        cycle.removeWrongBuzz(who as Player, appState.activeGame.gameFormat);
+    }
+}
+
 /** Where a buzz recorded from the player pad goes (see recordPlayerPadBuzz), or -1 if there's no tossup. */
 export function getPlayerPadBuzzPosition(appState: AppState): number {
     const uiState: UIState = appState.uiState;
@@ -758,7 +813,9 @@ function toggleTossupBuzz(
     player: Player,
     wordIndex: number,
     isCorrect: boolean,
-    isPositionAssumed: boolean
+    isPositionAssumed: boolean,
+    // Move the buzz the player already has instead of removing it
+    alwaysRecord = false
 ): boolean {
     const uiState: UIState = appState.uiState;
     const cycle: Cycle | undefined = appState.activeGame.cycles[uiState.cycleIndex];
@@ -772,7 +829,7 @@ function toggleTossupBuzz(
 
     const buzzState: IPlayerBuzzState = getPlayerBuzzState(appState, player);
     if (isCorrect) {
-        if (buzzState.isCorrect) {
+        if (buzzState.isCorrect && !alwaysRecord) {
             cycle.removeCorrectBuzz();
         } else {
             // Don't include a bonus index if there should be no bonus for this correct buzz
@@ -803,7 +860,7 @@ function toggleTossupBuzz(
             );
         }
     } else {
-        if (buzzState.isWrong) {
+        if (buzzState.isWrong && !alwaysRecord) {
             cycle.removeWrongBuzz(player, gameFormat);
         } else {
             const words: ITossupWord[] = tossup.getWords(gameFormat);

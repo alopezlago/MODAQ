@@ -50,6 +50,10 @@ import { Bonus, IMissedPower, PacketState, Tossup } from "../state/PacketState";
 import { ICustomExport } from "../state/CustomExport";
 import { IHostSettings } from "../state/IHostSettings";
 import { Cycle } from "../state/Cycle";
+import { UndoHistory } from "../state/UndoHistory";
+import { UndoContext } from "../contexts/UndoContext";
+import { IPhoneHost, PhoneHostContext } from "../contexts/PhoneHostContext";
+import { PhoneStyles } from "./phone/PhoneStyles";
 import { UIState } from "../state/UIState";
 import {
     chordOf,
@@ -141,18 +145,6 @@ const darkModePalette: Partial<IPalette> = {
     white: "#000000",
 };
 
-// How far back Ctrl+Z goes.
-const maximumUndoSteps = 100;
-
-interface IUndoState {
-    stack: string[];
-    current: string | undefined;
-    packet: PacketState | undefined;
-    restoring: boolean;
-}
-
-type ICycleSnapshot = ConstructorParameters<typeof Cycle>[0];
-
 // Typing keeps its own Ctrl+Z.
 function isTextEntry(target: EventTarget | null): boolean {
     if (!(target instanceof HTMLElement)) {
@@ -164,6 +156,7 @@ function isTextEntry(target: EventTarget | null): boolean {
 
 export const ModaqControl = observer(function ModaqControl(props: IModaqControlProps): JSX.Element {
     const [appState]: [AppState, React.Dispatch<React.SetStateAction<AppState>>] = React.useState(() => new AppState());
+    const [undoHistory] = React.useState(() => new UndoHistory(appState));
 
     // A bug report about read-along describes this game's microphone settings
     React.useEffect(() => watchReadAlongState(appState.uiState), [appState]);
@@ -563,12 +556,7 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
             parseStore(appState, snapshot, false);
             lastAppliedRef.current = JSON.stringify(appState);
             // The other reader's change isn't this reader's to undo.
-            undoRef.current = {
-                stack: [],
-                current: JSON.stringify(appState.game.cycles),
-                packet: appState.game.packet,
-                restoring: false,
-            };
+            undoHistory.reset();
         } catch {
             /* a bad snapshot from the host must not take down the reader */
         }
@@ -576,31 +564,9 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [appState, remoteState]);
 
-    // Ctrl+Z (Cmd+Z on a Mac) undoes the last change to the game's events: a buzz ruled, a bonus scored, a protest,
-    // a sub, a thrown-out question. Every one of those changes the cycles, so a snapshot of the cycles is kept
-    // before each change and the last one is put back. A new game or the other reader's change starts it afresh.
-    const undoRef = React.useRef<IUndoState>({ stack: [], current: undefined, packet: undefined, restoring: false });
+    // Ctrl+Z (Cmd+Z on a Mac) undoes the last change to the game's events (see UndoHistory)
     React.useEffect(() => {
-        const dispose = reaction(
-            () => ({ json: JSON.stringify(appState.game.cycles), packet: appState.game.packet }),
-            ({ json, packet }) => {
-                const undo: IUndoState = undoRef.current;
-                if (packet !== undo.packet) {
-                    undoRef.current = { stack: [], current: json, packet, restoring: false };
-                    return;
-                }
-                if (!undo.restoring && undo.current != undefined && json !== undo.current) {
-                    undo.stack.push(undo.current);
-                    if (undo.stack.length > maximumUndoSteps) {
-                        undo.stack.shift();
-                    }
-                }
-                undo.current = json;
-                undo.restoring = false;
-            },
-            { fireImmediately: true }
-        );
-
+        const dispose = undoHistory.watch();
         const onKeyDown = (event: KeyboardEvent): void => {
             if (
                 event.key.toLowerCase() !== "z" ||
@@ -612,28 +578,16 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
                 return;
             }
 
-            const undo: IUndoState = undoRef.current;
-            const previous: string | undefined = undo.stack.pop();
-            if (previous == undefined) {
-                return;
+            if (undoHistory.undo()) {
+                event.preventDefault();
             }
-
-            event.preventDefault();
-            const game = appState.game;
-            const cycles: Cycle[] = (JSON.parse(previous) as ICycleSnapshot[]).map((c) => new Cycle(c));
-            for (const cycle of cycles) {
-                cycle.setUpdateHandler(() => game.markUpdateNeeded());
-            }
-            undo.restoring = true;
-            game.setCycles(cycles);
-            game.markUpdateNeeded();
         };
         document.addEventListener("keydown", onKeyDown);
         return () => {
             dispose();
             document.removeEventListener("keydown", onKeyDown);
         };
-    }, [appState]);
+    }, [undoHistory]);
 
     React.useEffect(() => update(appState, props), [appState, props]);
 
@@ -942,6 +896,9 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
                 <TiebreakerContext.Provider value={tiebreakerValue}>
                 <BelowTossupContext.Provider value={props.belowTossup}>
                 <AboveTossupContext.Provider value={props.aboveTossup}>
+                <UndoContext.Provider value={undoHistory}>
+                <PhoneHostContext.Provider value={props.phoneHost}>
+                    <PhoneStyles />
                     <ThemeProvider theme={theme} applyTo={applyTo}>
                         <div className="modaq-control">
                             <GameViewer />
@@ -949,6 +906,8 @@ export const ModaqControl = observer(function ModaqControl(props: IModaqControlP
                             <ModalDialogContainer />
                         </div>
                     </ThemeProvider>
+                </PhoneHostContext.Provider>
+                </UndoContext.Provider>
                 </AboveTossupContext.Provider>
                 </BelowTossupContext.Provider>
                 </TiebreakerContext.Provider>
@@ -1105,6 +1064,22 @@ export interface IModaqControlProps {
      * buzz menu offers it beside Correct/Wrong; a withdrawn buzz is not a wrong answer and leaves no mark on the game.
      */
     onWithdrawBuzz?: () => void;
+    /**
+     * Take the buzzed-in player's buzz back as an accident: nothing scored, and they can buzz again. The phone view's
+     * Clear. Without it, Clear uses onWithdrawBuzz.
+     */
+    onClearBuzz?: () => void;
+    /**
+     * Put back the buzz the host's buzzer just let go of, when the phone view undoes a ruling or a clear. `since` is
+     * when it was let go (this device's clock); an older one isn't the one meant.
+     */
+    onRestoreBuzz?: (since: number) => void;
+
+    /**
+     * What the phone view, which covers the host's page, offers of the host's own (see IPhoneHost). Pass the same
+     * object until it changes.
+     */
+    phoneHost?: IPhoneHost;
 
     /**
      * Experimental: where this game's scorecard timings are filed (see scorecard/RoundTiming.ts). Nothing is
@@ -1908,8 +1883,18 @@ function update(appState: AppState, props: IModaqControlProps): void {
 
     const queueCount = props.buzzQueueCount ?? 0;
     const currentHostBuzzer = appState.uiState.hostBuzzer;
-    if (queueCount !== (currentHostBuzzer?.queueCount ?? 0) || props.onWithdrawBuzz !== currentHostBuzzer?.onWithdraw) {
-        appState.uiState.setHostBuzzer({ queueCount, onWithdraw: props.onWithdrawBuzz });
+    if (
+        queueCount !== (currentHostBuzzer?.queueCount ?? 0) ||
+        props.onWithdrawBuzz !== currentHostBuzzer?.onWithdraw ||
+        props.onClearBuzz !== currentHostBuzzer?.onClear ||
+        props.onRestoreBuzz !== currentHostBuzzer?.onRestore
+    ) {
+        appState.uiState.setHostBuzzer({
+            queueCount,
+            onWithdraw: props.onWithdrawBuzz,
+            onClear: props.onClearBuzz,
+            onRestore: props.onRestoreBuzz,
+        });
     }
 
     const nextHostSettings: IHostSettings | undefined = props.hostSettings;

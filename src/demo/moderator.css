@@ -4287,3 +4287,112 @@ body:has(.klaxon-shootout) .modaq-scoreboard > .ms-Stack > .ms-StackItem:first-c
 .scheme-picker { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .scheme-picker input { width: 9em; }
 .scheme-error { flex-basis: 100%; color: var(--bad, #b3261e); font-size: 0.85rem; }
+
+/* --- Phone view (MODAQ's, on a small screen) --------------------------------------
+   MODAQ covers the window with the question (body.modaq-phone). The buzz panel
+   stays under it, sounds and all, and opens over it when asked for. */
+.kx-phone-only {
+    display: none;
+}
+body.modaq-phone .kx-phone-only {
+    display: block;
+}
+.kx-phone-alert,
+.kx-phone-only .mod-director-msg {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0;
+    padding: 8px 12px;
+    border: 1px solid var(--m-warn-line, #f0c36d);
+    border-radius: 6px;
+    background: var(--m-warn-bg, #fff4ce);
+    color: var(--m-text, #17130d);
+}
+.kx-phone-alert span,
+.kx-phone-only .mod-director-msg > div {
+    flex: 1;
+}
+.kx-phone-only button {
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--m-control-line, #8a8886);
+    border-radius: 6px;
+    background: var(--m-surface, #fff);
+    color: inherit;
+    font: inherit;
+}
+body.modaq-phone.kx-phone-panel .mod-side {
+    position: fixed;
+    inset: 0;
+    z-index: 2100;
+    box-sizing: border-box;
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    max-height: none;
+    height: 100%;
+    margin: 0;
+    padding: 64px 14px 24px;
+    overflow-y: auto;
+    background: var(--m-bg, #f3efe6);
+}
+.kx-phone-panel-close {
+    display: none;
+}
+body.modaq-phone .kx-phone-panel-close {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 2101;
+    height: 52px;
+    padding: 0 20px;
+    border: 0;
+    border-bottom: 1px solid var(--m-line, #ddd5c5);
+    background: var(--m-surface, #fffdf7);
+    color: var(--m-text, #17130d);
+    font: inherit;
+    font-weight: 700;
+    text-align: left;
+}
+.kx-phone-dialog {
+    max-width: 380px;
+}
+.kx-phone-qr {
+    width: 260px;
+    min-height: 260px;
+    margin: 12px auto;
+    background: #fff;
+}
+.kx-phone-qr svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+/* Setting up on a phone: the crumbs on one line, what's beside them on the next. */
+@media (max-width: 600px) {
+    .kx-bar {
+        flex-direction: column;
+        align-items: stretch;
+        height: auto;
+    }
+    .kx-crumbs {
+        flex-wrap: nowrap;
+        overflow: hidden;
+        white-space: nowrap;
+    }
+    .kx-crumbs .kx-crumb-tournament,
+    .kx-crumbs .kx-room-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .kx-right {
+        flex-wrap: wrap;
+    }
+    .kx-to-phone,
+    .kx-crumbs [aria-current="page"] {
+        display: none;
+    }
+}

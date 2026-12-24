@@ -168,7 +168,8 @@ function onProposedQuestionNumberKeyDown(event: React.KeyboardEvent<HTMLInputEle
     }
 }
 
-function onNextClick(appState: AppState): void {
+/** Next, or on the last step of the game, the export. */
+export function onNextClick(appState: AppState): void {
     if (shouldNextButtonExport(appState)) {
         // If they use Sheets, show the Export Sheets dialog. Otherwise, show the Export JSON dialog
         if (appState.uiState.customExportOptions != undefined) {

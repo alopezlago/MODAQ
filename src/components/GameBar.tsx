@@ -29,7 +29,12 @@ import { HostNewGameContext } from "../contexts/HostNewGameContext";
 const overflowProps: IButtonProps = { ariaLabel: "More" };
 
 export const GameBar = observer(function GameBar(): JSX.Element {
-    // This should pop up the new game handler
+    const items: ICommandBarItemProps[] = useGameMenuItems();
+    return <CommandBar className="game-bar" items={items} overflowButtonProps={overflowProps} />;
+});
+
+/** Every menu of the game bar. The phone view lists the same ones in its game menu. For an observer component. */
+export function useGameMenuItems(): ICommandBarItemProps[] {
     const appState: AppState = useAppState();
     const uiState: UIState = appState.uiState;
     const game: GameState = appState.activeGame;
@@ -263,8 +268,8 @@ export const GameBar = observer(function GameBar(): JSX.Element {
         onClick: openHelpHandler,
     });
 
-    return <CommandBar className="game-bar" items={items} overflowButtonProps={overflowProps} />;
-});
+    return items;
+}
 
 async function exportToSheets(appState: AppState): Promise<void> {
     appState.uiState.createPendingSheet();
@@ -848,6 +853,14 @@ function getViewSubMenuItems(appState: AppState): ICommandBarItemProps[] {
             canCheck: true,
             checked: uiState.useDarkMode,
             onClick: () => uiState.toggleDarkMode(),
+        },
+        {
+            key: "phoneView",
+            text: "Phone view",
+            title: "The question alone, laid out for a phone: tap a word, pick the player, rule. Comes up by itself on a small screen.",
+            canCheck: true,
+            checked: uiState.phoneView,
+            onClick: () => uiState.setPhoneViewChoice(uiState.phoneView ? "off" : "on"),
         },
         divider("viewDivider2"),
         {

@@ -4,8 +4,7 @@ import { FocusZone, FocusZoneDirection, memoizeFunction, mergeStyleSets } from "
 
 import * as TossupQuestionController from "./TossupQuestionController";
 import { IBuzzFeedback, UIState } from "../state/UIState";
-import { Bonus, ITossupWord, Tossup } from "../state/PacketState";
-import * as RoundTiming from "../scorecard/RoundTiming";
+import { ITossupWord, Tossup } from "../state/PacketState";
 import { QuestionWord } from "./QuestionWord";
 import { BuzzMenu } from "./BuzzMenu";
 import { Cycle } from "../state/Cycle";
@@ -20,7 +19,7 @@ import { BuzzFeedback } from "./BuzzFeedback";
 import { PlayerPad } from "./PlayerPad";
 import { ReaderFollowerDebug } from "./ReaderFollowerDebug";
 import { ReaderFollowerIndicator } from "./ReaderFollowerIndicator";
-import { ReaderFollowerSession } from "./ReaderFollowerSession";
+import { useReaderFollower } from "./useReaderFollower";
 import { ErrataButton } from "./ErrataButton";
 import { useTiebreakers } from "../contexts/TiebreakerContext";
 import { AboveTossupContext } from "../contexts/AboveTossupContext";
@@ -70,43 +69,8 @@ export const TossupQuestion = observer(function TossupQuestion(props: IQuestionP
         }
     }
 
-    // Follow the reader with the microphone, if it's enabled. Listening starts when the feature is turned on and
-    // keeps running from tossup to tossup; only the words being followed change.
-    const isReaderFollowingEnabled: boolean = props.appState.uiState.trackReaderWithMicrophone;
-    const readerFollowerRestartCount: number = props.appState.uiState.readerFollowerRestartCount;
-    const readerFollowerSessionRef: React.MutableRefObject<ReaderFollowerSession | undefined> = React.useRef();
-    React.useEffect(() => {
-        if (!isReaderFollowingEnabled) {
-            return;
-        }
-
-        const session: ReaderFollowerSession = new ReaderFollowerSession(props.appState);
-        readerFollowerSessionRef.current = session;
-        return () => {
-            readerFollowerSessionRef.current = undefined;
-            session.dispose();
-        };
-    }, [props.appState, isReaderFollowingEnabled, readerFollowerRestartCount]);
-
-    // Once there's a correct buzz the tossup is over (the reader moves on to the bonus), so stop following it.
-    // Wrong buzzes keep the tossup live, so keep following.
-    const isTossupOver: boolean = props.cycle.correctBuzz != undefined;
+    useReaderFollower(props.appState, props.cycle, props.tossup, props.bonusIndex);
     const gameFormat: IGameFormat = props.appState.activeGame.gameFormat;
-    const scorecardOn: boolean = props.appState.uiState.roundScorecard && RoundTiming.isRoundTimingActive();
-    React.useEffect(() => {
-        readerFollowerSessionRef.current?.setVoiceTracking(scorecardOn);
-    }, [scorecardOn, isReaderFollowingEnabled, readerFollowerRestartCount]);
-    // Experimental: with the moderator scorecard on, the bonus that follows is followed too, only to time it
-    const timedBonus: Bonus | undefined =
-        isTossupOver && scorecardOn ? props.appState.activeGame.packet.bonuses[props.bonusIndex] : undefined;
-    React.useEffect(() => {
-        const session: ReaderFollowerSession | undefined = readerFollowerSessionRef.current;
-        if (timedBonus != undefined) {
-            session?.setBonus(timedBonus, gameFormat);
-        } else {
-            session?.setTossup(isTossupOver ? undefined : props.tossup, gameFormat);
-        }
-    }, [props.tossup, gameFormat, isReaderFollowingEnabled, isTossupOver, readerFollowerRestartCount, timedBonus]);
 
     const correctBuzzIndex: number = props.cycle.correctBuzz?.marker.position ?? -1;
     const wrongBuzzIndexes: number[] = (props.cycle.wrongBuzzes ?? [])

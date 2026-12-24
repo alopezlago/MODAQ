@@ -54,7 +54,7 @@ export function showPad(appState: AppState): void {
         return;
     }
 
-    const onBonus: boolean = uiState.oneQuestionAtATime
+    const onBonus: boolean = uiState.readsOneAtATime
         ? CycleChooserController.isOnBonus(appState)
         : CycleChooserController.hasBonusStep(appState, uiState.cycleIndex);
 

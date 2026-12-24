@@ -1,0 +1,62 @@
+/**
+ * What this device remembers about the phone view. It has its own key because the other display settings follow a
+ * signed-in moderator from one device to the next, and this one shouldn't: a phone's choice is no use on a laptop.
+ */
+export type PhoneViewChoice = "on" | "off";
+
+const choiceKey = "modaq-phone-view";
+const sizeKey = "modaq-phone-size";
+const usedKey = "modaq-phone-used";
+
+/** Where the phone view comes up by itself: a narrow window, or a phone on its side */
+export const smallScreenQuery = "(max-width: 600px), (max-height: 480px) and (pointer: coarse)";
+
+export const smallestSizeChange = -4;
+export const largestSizeChange = 6;
+
+export function loadPhoneViewChoice(): PhoneViewChoice | undefined {
+    const value: string | undefined = read(choiceKey);
+    return value === "on" || value === "off" ? value : undefined;
+}
+
+export function savePhoneViewChoice(choice: PhoneViewChoice): void {
+    write(choiceKey, choice);
+}
+
+/** How much larger or smaller than the size that fits the reader wants the question, in pixels */
+export function loadSizeChange(): number {
+    return clampSizeChange(Number(read(sizeKey) ?? 0));
+}
+
+export function saveSizeChange(change: number): void {
+    write(sizeKey, String(change));
+}
+
+export function clampSizeChange(change: number): number {
+    return Number.isFinite(change) ? Math.max(smallestSizeChange, Math.min(largestSizeChange, Math.round(change))) : 0;
+}
+
+/** Whether a buzz has been ruled on in the phone view on this device: until then it says how it works */
+export function hasUsedPhoneView(): boolean {
+    return read(usedKey) === "1";
+}
+
+export function markPhoneViewUsed(): void {
+    write(usedKey, "1");
+}
+
+function read(key: string): string | undefined {
+    try {
+        return typeof localStorage === "undefined" ? undefined : localStorage.getItem(key) ?? undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+function write(key: string, value: string): void {
+    try {
+        localStorage.setItem(key, value);
+    } catch {
+        // Storage is full or off: the choice lasts until the page closes
+    }
+}

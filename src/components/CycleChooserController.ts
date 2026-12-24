@@ -35,7 +35,7 @@ export function hasBonusStep(appState: AppState, cycleIndex: number): boolean {
  */
 export function isOnBonus(appState: AppState): boolean {
     const uiState: UIState = appState.uiState;
-    return uiState.oneQuestionAtATime && uiState.showingBonus && hasBonusStep(appState, uiState.cycleIndex);
+    return uiState.readsOneAtATime && uiState.showingBonus && hasBonusStep(appState, uiState.cycleIndex);
 }
 
 /**
@@ -43,7 +43,7 @@ export function isOnBonus(appState: AppState): boolean {
  */
 export function nextStepIsBonus(appState: AppState): boolean {
     return (
-        appState.uiState.oneQuestionAtATime &&
+        appState.uiState.readsOneAtATime &&
         !isOnBonus(appState) &&
         hasBonusStep(appState, appState.uiState.cycleIndex)
     );
@@ -89,7 +89,7 @@ export function previous(appState: AppState): void {
     appState.uiState.previousCycle();
 
     // Going back into a question that was converted lands on its bonus, since that's the last thing that was read
-    if (appState.uiState.oneQuestionAtATime && hasBonusStep(appState, previousCycleIndex)) {
+    if (appState.uiState.readsOneAtATime && hasBonusStep(appState, previousCycleIndex)) {
         appState.uiState.setShowingBonus(true);
     }
 }

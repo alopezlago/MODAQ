@@ -91,7 +91,7 @@ export const ErrataPad = observer(function ErrataPad(props: { appState: AppState
                                         onClick={() => ErrataPadController.setQuestionType(appState, "bonus")}
                                     />
                                 )}
-                                <span className={classes.hint}>⇧+number adds a comment · Enter writes one out · Esc closes</span>
+                                <span className={classes.hint} data-key-hint="true">⇧+number adds a comment · Enter writes one out · Esc closes</span>
                                 <button
                                     className={classes.closeButton}
                                     title="Close (Esc)"

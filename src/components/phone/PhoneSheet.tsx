@@ -1,0 +1,307 @@
+import * as React from "react";
+import { observer } from "mobx-react-lite";
+import { ContextualMenuItemType, IContextualMenuItem } from "@fluentui/react";
+
+import * as CycleChooserController from "../CycleChooserController";
+import * as ErrataPadController from "../ErrataPadController";
+import { useGameMenuItems } from "../GameBar";
+import { IPhoneHost } from "../../contexts/PhoneHostContext";
+import { AppState } from "../../state/AppState";
+import { GameState } from "../../state/GameState";
+import { largestSizeChange, smallestSizeChange } from "../../state/PhoneView";
+import { UIState } from "../../state/UIState";
+import { getPlayerPoints } from "./PhoneScores";
+
+// On the desktop page only: the phone view draws the question its own way, and there are no keys to set
+const desktopOnly: ReadonlySet<string> = new Set([
+    "tossupAndBonus",
+    "pronunciationGuides",
+    "experimentalViewOptions",
+    "layout",
+    "darkMode",
+    "phoneView",
+    "keyboardShortcuts",
+    "useBuzzMenu",
+    "trackReaderDebug",
+]);
+
+/** Everything that isn't the question: the score, the size of the text, and the game's menus a level at a time. */
+export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps): JSX.Element {
+    const { appState, host } = props;
+    const game: GameState = appState.activeGame;
+    const uiState: UIState = appState.uiState;
+    const menus: IContextualMenuItem[] = useGameMenuItems();
+    const [path, setPath] = React.useState<string[]>([]);
+    const sheetRef: React.MutableRefObject<HTMLDivElement | null> = React.useRef(null);
+    const depth: number = path.length;
+    React.useEffect(() => {
+        sheetRef.current?.scrollTo(0, 0);
+    }, [depth]);
+
+    React.useEffect(() => {
+        const onKeyDown = (event: KeyboardEvent): void => {
+            if (event.key === "Escape") {
+                props.onClose();
+            }
+        };
+        document.addEventListener("keydown", onKeyDown);
+        return () => document.removeEventListener("keydown", onKeyDown);
+    });
+
+    // The game's own actions first, spelled out; the other menus as rows that open
+    const top: IContextualMenuItem[] = [
+        ...menus.filter((menu) => menu.key === "actions").flatMap((menu) => menu.subMenuProps?.items ?? []),
+        { key: "moreHeader", text: "More", itemType: ContextualMenuItemType.Header },
+        ...menus
+            .filter((menu) => menu.key === "view")
+            .flatMap((menu) => menu.subMenuProps?.items ?? [])
+            .filter((item) => item.itemType == undefined),
+        ...menus.filter((menu) => menu.key !== "actions" && menu.key !== "view"),
+    ];
+
+    // The menus are rebuilt as the game changes, so the way in is kept as keys
+    let rows: IContextualMenuItem[] = flatten(top);
+    let title: string | undefined;
+    for (const key of path) {
+        const item: IContextualMenuItem | undefined = rows.find((row) => row.key === key);
+        if (item?.subMenuProps == undefined) {
+            break;
+        }
+
+        title = item.text;
+        rows = flatten(item.subMenuProps.items);
+    }
+
+    const rowList: JSX.Element = (
+        <div className="mq-ph-rows">
+            {rows.map((item) =>
+                item.itemType === ContextualMenuItemType.Header ? (
+                    <h4 key={item.key}>{item.text}</h4>
+                ) : (
+                    <button
+                        key={item.key}
+                        className="mq-ph-row"
+                        disabled={item.disabled}
+                        aria-pressed={item.canCheck ? item.checked === true : undefined}
+                        onClick={(event) => {
+                            if (item.subMenuProps != undefined) {
+                                setPath([...path, item.key]);
+                                return;
+                            }
+
+                            // Its dialog, if it has one, comes up over the question
+                            if (!item.canCheck || item.key.startsWith("protest")) {
+                                props.onClose();
+                            }
+
+                            item.onClick?.(event, item);
+                        }}
+                    >
+                        <span>{(item.text ?? "").replace(/(\.\.\.|…)$/, "")}</span>
+                        {item.canCheck && <b>{item.checked ? "On" : ""}</b>}
+                        {item.subMenuProps != undefined && <Arrow />}
+                    </button>
+                )
+            )}
+        </div>
+    );
+
+    let body: JSX.Element;
+    if (title != undefined) {
+        body = (
+            <>
+                <button className="mq-ph-row mq-ph-back" style={{ borderTop: 0 }} onClick={() => setPath(path.slice(0, -1))}>
+                    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                        <path d="M9 2L4 7l5 5" fill="none" stroke="currentColor" strokeWidth="2.5" />
+                    </svg>
+                    <span>{title}</span>
+                </button>
+                {rowList}
+            </>
+        );
+    } else {
+        const pointsOf = getPlayerPoints(game);
+        const scores: number[] = game.finalScore ?? [];
+        const onBonus: boolean = CycleChooserController.isOnBonus(appState);
+        const goTo = (action: () => void) => (): void => {
+            props.onMove(action);
+            props.onClose();
+        };
+        body = (
+            <>
+                {host?.hideScore !== true && (
+                    <div className="mq-ph-teams">
+                        {game.isIndividualGame
+                            ? game.teamNames.map((name, index) => (
+                                  <p key={name}>
+                                      <span>{name}</span>
+                                      <b className="mq-ph-num">{plain(scores[index] ?? 0)}</b>
+                                  </p>
+                              ))
+                            : game.teamNames.map((name, index) => {
+                                  const active = game.getActivePlayers(name, uiState.cycleIndex);
+                                  return (
+                                      <div key={name}>
+                                          <h3>
+                                              <span>{name}</span>
+                                              <span className="mq-ph-num">{plain(scores[index] ?? 0)}</span>
+                                          </h3>
+                                          {game.getPlayers(name).map((player) => (
+                                              <p key={player.name} className={active.has(player) ? undefined : "out"}>
+                                                  <span>{player.name}</span>
+                                                  <span className="mq-ph-num">
+                                                      {plain(pointsOf(player))}
+                                                  </span>
+                                              </p>
+                                          ))}
+                                      </div>
+                                  );
+                              })}
+                    </div>
+                )}
+                {game.protestsMatter && <div>A protest could change who wins.</div>}
+                <div className="mq-ph-set">
+                    <button
+                        className="mq-ph-btn"
+                        aria-label="Previous question"
+                        disabled={!CycleChooserController.canGoPrevious(appState)}
+                        onClick={goTo(() => CycleChooserController.previous(appState))}
+                    >
+                        ‹
+                    </button>
+                    <select
+                        aria-label="Go to a question"
+                        value={uiState.cycleIndex}
+                        onChange={(event) => {
+                            const index = Number(event.target.value);
+                            goTo(() => uiState.setCycleIndex(index))();
+                        }}
+                    >
+                        {game.playableCycles.map((_, index) => (
+                            <option key={index} value={index}>
+                                {`Question ${index + 1} of ${game.playableCycles.length}`}
+                            </option>
+                        ))}
+                    </select>
+                    {CycleChooserController.hasBonusStep(appState, uiState.cycleIndex) && (
+                        <button className="mq-ph-btn" onClick={goTo(() => uiState.setShowingBonus(!onBonus))}>
+                            {onBonus ? "Tossup" : "Bonus"}
+                        </button>
+                    )}
+                </div>
+                <div className="mq-ph-set">
+                    <span>Question size</span>
+                    <button
+                        className="mq-ph-btn"
+                        aria-label="Smaller question"
+                        disabled={props.sizeChange <= smallestSizeChange}
+                        onClick={() => props.onSizeChange(props.sizeChange - 1)}
+                    >
+                        −
+                    </button>
+                    <button
+                        className="mq-ph-btn"
+                        aria-label="Larger question"
+                        disabled={props.sizeChange >= largestSizeChange}
+                        onClick={() => props.onSizeChange(props.sizeChange + 1)}
+                    >
+                        +
+                    </button>
+                </div>
+                <div className="mq-ph-rows">
+                    {host != undefined && (
+                        <button
+                            className="mq-ph-row"
+                            onClick={() => {
+                                props.onClose();
+                                host.onOpen();
+                            }}
+                        >
+                            <span>
+                                {host.label}
+                                {host.attention != undefined && <small>{host.attention}</small>}
+                            </span>
+                            <Arrow />
+                        </button>
+                    )}
+                    <button
+                        className="mq-ph-row"
+                        onClick={() => {
+                            props.onClose();
+                            ErrataPadController.showPad(appState);
+                        }}
+                    >
+                        <span>Flag this question</span>
+                    </button>
+                    <button className="mq-ph-row" onClick={() => uiState.toggleDarkMode()}>
+                        <span>{uiState.useDarkMode ? "Light screen" : "Dark screen"}</span>
+                    </button>
+                    <button className="mq-ph-row" onClick={() => uiState.setPhoneViewChoice("off")}>
+                        <span>Full page</span>
+                    </button>
+                </div>
+                {rowList}
+                {props.metadata != undefined && props.metadata !== "" && (
+                    <div className="mq-ph-label">{props.metadata}</div>
+                )}
+            </>
+        );
+    }
+
+    return (
+        <>
+            <button className="mq-ph-shade" aria-label="Close the game menu" onClick={props.onClose} />
+            <div ref={sheetRef} className="mq-ph-sheet" role="dialog" aria-label="Score and game menu">
+                {body}
+            </div>
+        </>
+    );
+});
+
+export interface IPhoneSheetProps {
+    appState: AppState;
+    host: IPhoneHost | undefined;
+    metadata: string | undefined;
+    sizeChange: number;
+    onSizeChange: (change: number) => void;
+
+    /** Goes to another question, so that it can be undone */
+    onMove: (action: () => void) => void;
+    onClose: () => void;
+}
+
+/** One list of rows: a section becomes its title and what's in it */
+export function flatten(items: IContextualMenuItem[]): IContextualMenuItem[] {
+    return items.flatMap((item): IContextualMenuItem[] => {
+        if (desktopOnly.has(item.key) || item.itemType === ContextualMenuItemType.Divider) {
+            return [];
+        }
+
+        if (item.itemType === ContextualMenuItemType.Section && item.sectionProps != undefined) {
+            const inside: IContextualMenuItem[] = flatten(item.sectionProps.items);
+            const title: unknown = item.sectionProps.title;
+            return inside.length === 0
+                ? []
+                : [
+                      {
+                          key: `${item.key}Header`,
+                          text: typeof title === "string" ? title : "",
+                          itemType: ContextualMenuItemType.Header,
+                      },
+                      ...inside,
+                  ];
+        }
+
+        return [item];
+    });
+}
+
+const plain = (points: number): string => String(points).replace("-", "−");
+
+function Arrow(): JSX.Element {
+    return (
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <path d="M5 2l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2.5" />
+        </svg>
+    );
+}

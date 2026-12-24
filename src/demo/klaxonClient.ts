@@ -288,6 +288,15 @@ export interface IProtest {
 // the reader already established when they opened/created the room.
 const bz = (key: string): string | null => localStorage.getItem("bz_" + key);
 
+const coReaderTokenKey = (code: string): string => "bz_coReaderToken:" + code;
+
+/** The link that opens this room as a moderator on another device, for a reader who may give one out. */
+export function moderatorLink(code: string): string | undefined {
+    const own = readCredentials(code);
+    const token = localStorage.getItem(coReaderTokenKey(code)) || (own.role === "co-reader" ? own.token : null);
+    return token ? `${location.origin}/r/${code}?role=co-reader&token=${encodeURIComponent(token)}` : undefined;
+}
+
 export function readCredentials(code: string): { token: string | null; role: string; playerId: string; name: string } {
     const staffRole = bz("staffRole:" + code) || bz("role:" + code) || "reader";
     const role = staffRole === "co-reader" ? "co-reader" : "reader";
@@ -580,6 +589,7 @@ export class KlaxonClient {
                         error?: string;
                         modaqState?: { seq: number; round: string; hasGame: boolean } | null;
                         serverTime?: number;
+                        coReaderToken?: string;
                     }) => {
                         if (!resp || !resp.ok) {
                             const message =
@@ -599,6 +609,10 @@ export class KlaxonClient {
                             return;
                         }
                         this.memberId = resp.playerId ?? "";
+                        // Klaxon's room page keeps the moderator link's token under the same key
+                        if (resp.coReaderToken) {
+                            localStorage.setItem(coReaderTokenKey(this.code), resp.coReaderToken);
+                        }
                         // The server may have restarted since we last sent it the
                         // packet: the next push carries it again.
                         this.serverPacket = undefined;

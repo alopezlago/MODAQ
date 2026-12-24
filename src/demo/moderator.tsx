@@ -34,9 +34,10 @@ import { DEFAULT_SCHEME, powersOf, readScheme, schemeLabel } from "./scoring";
 import { useEnterPlayerRequest } from "./enterPlayer";
 import { checkMassingerPacket, IMassingerCheck, MASSINGER_TARGET, subcatOf } from "./massingerCheck";
 import { pruneOldRoundTimings, useScorecard } from "./Scorecard";
+import { DirectorMessages } from "./DirectorMessages";
+import { PhoneAlerts, ReadOnPhone, usePhoneHost } from "./PhoneReading";
 import { MicCheck } from "./MicCheck";
 import {
-    IDirectorMessage,
     IMassingerState,
     IRoomMember,
     MassingerControl,
@@ -466,7 +467,7 @@ function useBuzzedInPlayer(roomState: IPublicRoomState | undefined): { name: str
 function useHostBuzzer(
     client: KlaxonClient,
     roomState: IPublicRoomState | undefined
-): { count: number; withdraw: (() => void) | undefined } {
+): { count: number; withdraw: (() => void) | undefined; clear: () => void; restore: (since: number) => void } {
     const count = roomState?.queue?.length ?? 0;
     const queueMode = roomState?.settings?.queueMode === true;
     const withdraw = React.useCallback(() => {
@@ -476,8 +477,48 @@ function useHostBuzzer(
             client.resetBuzzer(true);
         }
     }, [client, queueMode]);
-    return React.useMemo(() => ({ count, withdraw: count > 0 ? withdraw : undefined }), [count, withdraw]);
+    const headId = roomState?.queue?.[0]?.playerId;
+    const isShootout = roomState?.shootout != undefined;
+    // An accident: the player can buzz again, and anyone queued behind keeps their place
+    const clear = React.useCallback(() => {
+        if ((queueMode || isShootout) && headId != undefined) {
+            client.accidentalBuzz(headId);
+        } else {
+            client.resetBuzzer();
+        }
+    }, [client, queueMode, isShootout, headId]);
+    // The phone view undid a ruling or a clear: put back the buzz it let go of. The server lists it as one that can be
+    // undone a moment after the clear, so look more than once.
+    const restore = React.useCallback(
+        (since: number) => {
+            const from = since + client.clockOffset - 1000;
+            const attempt = (tries: number): void => {
+                const cleared = client.recent.find((e) => e.undoId != undefined && e.at >= from);
+                if (cleared?.undoId != undefined) {
+                    void client.restoreBuzzes(cleared.undoId);
+                } else if (tries > 0) {
+                    setTimeout(() => attempt(tries - 1), 300);
+                } else if (queueMode) {
+                    // A wrong answer had already handed the buzzer to the next in the queue. Ruling it wrong again
+                    // mustn't skip them.
+                    alreadyMovedOn.add(client);
+                    setTimeout(() => alreadyMovedOn.delete(client), 30000);
+                }
+            };
+            attempt(4);
+        },
+        [client, queueMode]
+    );
+    return React.useMemo(() => ({ count, withdraw: count > 0 ? withdraw : undefined, clear, restore }), [
+        count,
+        withdraw,
+        clear,
+        restore,
+    ]);
 }
+
+// Rooms whose queue moved on for a ruling since undone (see useHostBuzzer's restore)
+const alreadyMovedOn = new Set<KlaxonClient>();
 
 // Judging a buzz resolves it: clear the Klaxon buzzer, or — a wrong answer in
 // queue mode — hand the buzzer to whoever is next in the queue.
@@ -486,7 +527,9 @@ function useJudgedHandler(client: KlaxonClient, roomState: IPublicRoomState | un
     return React.useCallback(
         (correct: boolean) => {
             if (!correct && queueMode) {
-                client.nextBuzz();
+                if (!alreadyMovedOn.delete(client)) {
+                    client.nextBuzz();
+                }
             } else {
                 // Judged: the buzz was scored, so this clear is NOT the
                 // moderator declaring an accidental buzz (see resetBuzzer).
@@ -931,12 +974,20 @@ function KlaxonModaq(
     const [protestRequest, onProtestRequestResult] = useProtestRequest();
     // Klaxon's buzz panel putting a player the moderator just added in the game (enterPlayer.ts)
     const [enterPlayerRequest, onEnterPlayerRequestResult] = useEnterPlayerRequest();
+    const hostBuzzer = useHostBuzzer(room.client, room.state);
+    const [phoneHost, closePhonePanel] = usePhoneHost(room.client, room.state);
     return (
+        <>
+        {closePhonePanel}
         <ModaqControl
             {...props}
             onTossupChange={setTossup}
+            onClearBuzz={hostBuzzer.clear}
+            onRestoreBuzz={hostBuzzer.restore}
+            phoneHost={phoneHost}
             aboveTossup={
                 <>
+                    <PhoneAlerts client={room.client} state={room.state} />
                     <IdentifierPrompt client={room.client} state={room.state} tossup={tossup} />
                     <PlayerNotePrompt client={room.client} state={room.state} tossup={tossup} />
                 </>
@@ -952,6 +1003,7 @@ function KlaxonModaq(
             deviceSettings={deviceSettings}
             onDeviceSettingsChange={onDeviceSettingsChange}
         />
+        </>
     );
 }
 
@@ -1133,6 +1185,7 @@ function KlaxonHeader(props: { code: string }): JSX.Element {
     const creds = readCredentials(props.code);
     const [copied, setCopied] = React.useState(false);
     const [micCheck, setMicCheck] = React.useState(false);
+    const [phone, setPhone] = React.useState(false);
     // In a tournament room the crumbs name the tournament (its rooms and
     // standings) and the room, as the players' room page does.
     const [where, setWhere] = React.useState<{ roomName?: string; tcode?: string; tname?: string }>({});
@@ -1196,6 +1249,14 @@ function KlaxonHeader(props: { code: string }): JSX.Element {
                 <button className="kx-action" onClick={copyLink}>
                     {copied ? "Copied!" : "Copy player link"}
                 </button>
+                <button
+                    className="kx-action kx-to-phone"
+                    onClick={() => setPhone(true)}
+                    title="A code that opens this game on your phone"
+                >
+                    Read from your phone
+                </button>
+                {phone && <ReadOnPhone code={props.code} onClose={() => setPhone(false)} />}
                 {/* The room's settings on a page of their own (not the plain
                     buzzer view, whose game controls only muddied which page
                     runs the game), beside this one so the game stays put. */}
@@ -3501,36 +3562,6 @@ function PickBan(props: {
                     allowRemove={true}
                 />
             </div>
-        </div>
-    );
-}
-
-// Messages from the tournament director, shown as a banner above the reader
-// until dismissed. Replayed messages (reconnects) are deduped by timestamp.
-function DirectorMessages(props: { client: KlaxonClient }): JSX.Element | null {
-    const [messages, setMessages] = React.useState<IDirectorMessage[]>([]);
-    React.useEffect(
-        () =>
-            props.client.onDirectorMessage((m) =>
-                setMessages((current) =>
-                    current.some((x) => x.at === m.at && x.text === m.text) ? current : [...current, m].slice(-3)
-                )
-            ),
-        [props.client]
-    );
-    if (messages.length === 0) {
-        return null;
-    }
-    return (
-        <div className="mod-director-msg" role="alert">
-            <div>
-                {messages.map((m) => (
-                    <p key={`${m.at}-${m.text}`}>
-                        <strong>Director:</strong> {m.text}
-                    </p>
-                ))}
-            </div>
-            <button onClick={() => setMessages([])}>Dismiss</button>
         </div>
     );
 }

@@ -11,6 +11,8 @@ import { useAppState } from "../contexts/StateContext";
 import { Clock } from "./Clock";
 import { ExportStatus } from "./ExportStatus";
 import { PacketNameLabel } from "./PacketNameLabel";
+import { PhoneReader } from "./phone/PhoneReader";
+import { smallScreenQuery } from "../state/PhoneView";
 
 // Kept small: the gap sits between the score and the Previous/Next buttons, where empty space only pushes the question down
 const scoreboardAndQuestionViewerTokens: IStackTokens = { childrenGap: 8 };
@@ -25,6 +27,14 @@ export const GameViewer = observer(function GameViewer() {
         appState.uiState.isClockHidden
     );
 
+    // On a small screen the question gets the whole of it, unless this device was told not to
+    const isSmallScreen: boolean = useMediaQuery(smallScreenQuery);
+    const choice = appState.uiState.phoneViewChoice;
+    const showPhoneView: boolean = gameExists && (choice === "on" || (choice !== "off" && isSmallScreen));
+    React.useLayoutEffect(() => {
+        appState.uiState.setPhoneView(showPhoneView);
+    }, [appState, showPhoneView]);
+
     // Include an empty div to keep the scoreboard centered
     const showClock: boolean = gameExists && !appState.uiState.isClockHidden;
     const showPacketName: boolean = gameExists && !appState.uiState.isPacketNameHidden;
@@ -32,10 +42,19 @@ export const GameViewer = observer(function GameViewer() {
     const packetName = showPacketName ? <PacketNameLabel /> : undefined;
     const clockSpaceFiller = showClock ? <div></div> : undefined;
 
+    if (showPhoneView) {
+        return <PhoneReader />;
+    }
+
     // TODO: See if we should convert the game viewer section into a StackItem. It's using a grid now, so it might
     // not make sense to have it be a stack item. Alternatively, we could make another Stack that's horizontally aligned
     return (
         <Stack>
+            {gameExists && isSmallScreen && (
+                <button className="mq-to-phone" onClick={() => appState.uiState.setPhoneViewChoice("on")}>
+                    Phone view
+                </button>
+            )}
             <StackItem>
                 <GameBar />
             </StackItem>
@@ -66,6 +85,22 @@ export const GameViewer = observer(function GameViewer() {
         </Stack>
     );
 });
+
+function useMediaQuery(query: string): boolean {
+    const [matches, setMatches] = React.useState(() => window.matchMedia?.(query).matches === true);
+    React.useEffect(() => {
+        const media: MediaQueryList | undefined = window.matchMedia?.(query);
+        if (media == undefined) {
+            return undefined;
+        }
+
+        const onChange = (): void => setMatches(media.matches);
+        onChange();
+        media.addEventListener?.("change", onChange);
+        return () => media.removeEventListener?.("change", onChange);
+    }, [query]);
+    return matches;
+}
 
 interface IGameViewerClassNames {
     clock: string;

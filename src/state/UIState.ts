@@ -26,6 +26,7 @@ import { IPacketParseStatus } from "./IPacketParseStatus";
 import { IPacket } from "./IPacket";
 import { IHostSettings } from "./IHostSettings";
 import { IModeratorShortcuts, resolveShortcuts } from "./ModeratorShortcuts";
+import { loadPhoneViewChoice, PhoneViewChoice, savePhoneViewChoice } from "./PhoneView";
 
 // TODO: Look into breaking this up into individual UI component states. Lots of pendingX fields, which could be in
 // their own (see CustomizeGameFormatDialogState)
@@ -37,6 +38,21 @@ const DefaultFontFamily = "Times New Roman, -apple-system, BlinkMacSystemFont, R
 // How many blank competitor entries an individual game starts with. IPNCT rooms typically hold eight to ten
 // players, and the reader can add more (up to the format's maximum) or leave the extras blank.
 const defaultIndividualPlayerCount = 8;
+
+/** What the host's buzzer lets MODAQ do about the buzz being judged */
+export interface IHostBuzzer {
+    /** How many are in the queue, the one being judged included */
+    queueCount: number;
+
+    /** Hand the buzzer on without scoring: they withdrew */
+    onWithdraw?: () => void;
+
+    /** Take the buzz back as an accident: they can buzz again */
+    onClear?: () => void;
+
+    /** Put back the buzz let go of at (or after) this time */
+    onRestore?: (since: number) => void;
+}
 
 export class UIState {
     @ignore
@@ -53,7 +69,17 @@ export class UIState {
     // hand the buzzer on without scoring anything (a withdrawn buzz). MODAQ on
     // its own has neither — there is no queue in a game it runs by itself.
     @ignore
-    public hostBuzzer: { queueCount: number; onWithdraw?: () => void } | undefined;
+    public hostBuzzer: IHostBuzzer | undefined;
+
+    // The phone view is on screen: the question alone, laid out for a phone (see components/phone). Reading then goes
+    // one question at a time, whatever that setting says.
+    @ignore
+    public phoneView: boolean;
+
+    // What this device was told about the phone view. Undefined: it comes up by itself on a small screen. Kept by the
+    // device, apart from the other settings, which follow a moderator's account to their laptop (see PhoneView.ts).
+    @ignore
+    public phoneViewChoice: PhoneViewChoice | undefined;
 
     // TODO: Should we also include the Cycle? This would simplify anything that needs access to the cycle
     public cycleIndex: number;
@@ -356,6 +382,8 @@ export class UIState {
         this.prosodyFont = true;
         this.prosodyPitch = true;
         this.focusMode = false;
+        this.phoneView = false;
+        this.phoneViewChoice = loadPhoneViewChoice();
         this.focusScale = 3.5;
         this.focusFit = undefined;
         this.oneQuestionAtATime = false;
@@ -845,7 +873,7 @@ export class UIState {
         this.buzzedInPlayer = player;
     }
 
-    public setHostBuzzer(hostBuzzer: { queueCount: number; onWithdraw?: () => void } | undefined): void {
+    public setHostBuzzer(hostBuzzer: IHostBuzzer | undefined): void {
         this.hostBuzzer = hostBuzzer;
     }
 
@@ -1022,6 +1050,20 @@ export class UIState {
 
     public toggleProsodyColor(): void {
         this.prosodyColor = !this.prosodyColor;
+    }
+
+    /** Whether the tossup and its bonus are separate steps for Previous and Next */
+    public get readsOneAtATime(): boolean {
+        return this.oneQuestionAtATime || this.phoneView;
+    }
+
+    public setPhoneView(on: boolean): void {
+        this.phoneView = on;
+    }
+
+    public setPhoneViewChoice(choice: PhoneViewChoice): void {
+        this.phoneViewChoice = choice;
+        savePhoneViewChoice(choice);
     }
 
     public setFocusMode(on: boolean): void {
