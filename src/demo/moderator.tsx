@@ -4868,6 +4868,8 @@ function ShootoutSetup(props: {
         });
     };
 
+    const isSmall = useSmallScreen();
+    const playerCount = (roomState?.members ?? []).filter((p) => p.role === "player" && p.connected).length;
     const saved = rows.filter((r) => r.status === "saved" && r.id);
     const reading = rows.some((r) => r.status === "reading");
     const canSave = !saving && !reading && saved.length > 0;
@@ -4902,6 +4904,82 @@ function ShootoutSetup(props: {
             setSaving(false);
         }
     };
+
+    if (isSmall) {
+        const row: ISetupRow | undefined = rows[0];
+        return (
+            <div className="mod-shell">
+                <div className="mod-main ps">
+                    <div className="ps-top">
+                        <h1>{initial ? "Edit the shootout" : "Set up the shootout"}</h1>
+                        <InviteButton code={code} />
+                    </div>
+                    <label className={"ps-file" + (row?.status === "saved" ? " set" : "")}>
+                        <span>{row?.name ?? "Choose a packet"}</span>
+                        <small>
+                            {row == undefined
+                                ? "PDF, Word or JSON"
+                                : row.status === "saved"
+                                ? `${row.tossups} tossups. Change`
+                                : row.status === "error"
+                                ? "Try another"
+                                : row.message}
+                        </small>
+                        <input
+                            type="file"
+                            accept={PACKET_ACCEPT}
+                            disabled={reading}
+                            onChange={(e) => {
+                                const files = Array.from(e.target.files ?? []);
+                                e.target.value = "";
+                                if (files.length > 0) onFiles(files);
+                            }}
+                        />
+                    </label>
+                    {row?.status === "error" && (
+                        <p className="ps-error" role="alert">
+                            {row.message}
+                        </p>
+                    )}
+                    <div className="ps-field">
+                        <label htmlFor="so-scheme">Scoring</label>
+                        <SchemePicker id="so-scheme" value={scheme} onChange={setScheme} />
+                    </div>
+                    <label className="ps-check">
+                        <input type="checkbox" checked={bonuses} onChange={(e) => setBonuses(e.target.checked)} />
+                        Read bonuses too
+                    </label>
+                    <label className="ps-field">
+                        <span>Notes for the players</span>
+                        <textarea
+                            rows={3}
+                            maxLength={2000}
+                            placeholder="Question types, what you're playtesting, anything else."
+                            value={notes}
+                            onChange={(e) => setNotes(e.target.value)}
+                        />
+                    </label>
+                    {onCancel && (
+                        <button className="ps-link" onClick={onCancel}>
+                            Cancel
+                        </button>
+                    )}
+                    <SetupBar
+                        status={
+                            msg ||
+                            (reading ? "Reading the packet…" : saved.length === 0 ? "Choose a packet." : `${playerCount} here`)
+                        }
+                        label={saving ? "Saving…" : initial ? "Save changes" : "Open the room"}
+                        disabled={!canSave}
+                        onGo={() => void save()}
+                    />
+                </div>
+                <div className="mod-side">
+                    <BuzzPanel client={client} state={roomState} />
+                </div>
+            </div>
+        );
+    }
 
     // The buzz panel sits beside the form: people turn up (and start talking)
     // while the host is still setting up, and the host should see them.

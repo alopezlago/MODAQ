@@ -4723,6 +4723,32 @@ body.modaq-phone .kx-phone-panel-close {
     margin-bottom: 4px;
     font-weight: 600;
 }
+.ps-field > label {
+    display: block;
+    margin: 0 0 4px;
+    font-weight: 600;
+}
+.ps textarea {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--m-control-line, #8a8886);
+    border-radius: 6px;
+    background: var(--m-surface, #fff);
+    color: var(--m-text, #17130d);
+    font: inherit;
+}
+.ps-check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+}
+.ps-check input {
+    width: 22px;
+    height: 22px;
+    margin: 0;
+}
 .ps .ps-error {
     margin-top: 8px;
     color: var(--m-bad, #a4262c);
