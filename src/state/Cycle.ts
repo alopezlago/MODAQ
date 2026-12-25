@@ -284,7 +284,8 @@ export class Cycle implements ICycle {
         partIndex: number,
         givenAnswer: string | undefined,
         reason: string,
-        teamName: string
+        teamName: string,
+        details?: Events.IProtestDetails
     ): void {
         if (this.correctBuzz == undefined) {
             // There's no correct buzz, so there's no one to protest the bonus
@@ -297,6 +298,7 @@ export class Cycle implements ICycle {
 
         // TODO: Investigate if we can get the questionIndex from the bonusAnswer event
         this.bonusProtests.push({
+            ...details,
             givenAnswer,
             reason,
             partIndex,
@@ -403,13 +405,15 @@ export class Cycle implements ICycle {
         questionIndex: number,
         position: number,
         givenAnswer: string | undefined,
-        reason: string
+        reason: string,
+        details?: Events.IProtestDetails
     ): void {
         if (this.tossupProtests == undefined) {
             this.tossupProtests = [];
         }
 
         this.tossupProtests.push({
+            ...details,
             givenAnswer,
             reason,
             position,
@@ -452,7 +456,10 @@ export class Cycle implements ICycle {
     public removeCorrectBuzz(): void {
         this.correctBuzz = undefined;
         this.bonusAnswer = undefined;
-        this.bonusProtests = undefined;
+
+        // The host still has the protests that were submitted, so those stay until they're withdrawn
+        const submittedProtests: Events.IBonusProtestEvent[] = (this.bonusProtests ?? []).filter(isSubmitted);
+        this.bonusProtests = submittedProtests.length > 0 ? submittedProtests : undefined;
 
         this.updateIfNeeded();
     }
@@ -603,7 +610,9 @@ export class Cycle implements ICycle {
         }
 
         this.updateNeg(gameFormat);
-        this.removeTossupProtest(player.teamName);
+        if (!this.tossupProtests?.some((protest) => protest.teamName === player.teamName && isSubmitted(protest))) {
+            this.removeTossupProtest(player.teamName);
+        }
 
         this.updateIfNeeded();
     }
@@ -647,7 +656,9 @@ export class Cycle implements ICycle {
     private removePlayerBuzzes(player: IPlayer): void {
         this.removeBuzzes((event) => PlayerUtils.playersEqual(player, event.marker.player));
 
-        this.tossupProtests = this.tossupProtests?.filter((protest) => protest.teamName !== player.teamName);
+        this.tossupProtests = this.tossupProtests?.filter(
+            (protest) => protest.teamName !== player.teamName || isSubmitted(protest)
+        );
 
         this.updateIfNeeded();
     }
@@ -656,7 +667,9 @@ export class Cycle implements ICycle {
         this.removeBuzzes((event) => event.tossupIndex === tossupIndex && event.marker.player.teamName === teamName);
 
         // TODO: Clear the (tossup) protests from this team. Figure out if we need to remove bonus protests too.
-        this.tossupProtests = this.tossupProtests?.filter((protest) => protest.teamName !== teamName);
+        this.tossupProtests = this.tossupProtests?.filter(
+            (protest) => protest.teamName !== teamName || isSubmitted(protest)
+        );
     }
 
     private removeBuzzes(filter: (event: Events.ITossupAnswerEvent) => boolean): void {
@@ -705,4 +718,8 @@ export interface ICycle {
     // Obsolete; remove after a few release versions
     noPenaltyBuzzes?: Events.ITossupAnswerEvent[];
     negBuzz?: Events.ITossupAnswerEvent;
+}
+
+function isSubmitted(protest: Events.IProtestDetails): boolean {
+    return protest.protestId != undefined;
 }

@@ -32,6 +32,7 @@ import { IPacket } from "../state/IPacket";
 import { IPlayer, Player } from "../state/TeamState";
 import { Bonus, PacketState } from "../state/PacketState";
 import { ICustomExport } from "../state/CustomExport";
+import { ICustomProtest } from "../state/CustomProtest";
 import { IHostSettings } from "../state/IHostSettings";
 import { IViewSettings } from "../state/IViewSettings";
 import { Cycle } from "../state/Cycle";
@@ -188,6 +189,12 @@ export interface IModaqControlProps {
      * at the time of export.
      */
     customExport?: ICustomExport;
+
+    /**
+     * If defined, protests are collected with a longer form, and the provided callback is given each protest as soon as
+     * the reader submits it. Submitted protests can't be edited or removed.
+     */
+    customProtest?: ICustomProtest;
 
     /**
      * The format of the current game, such as if powers are supported, if tossups are paired with bonuses, etc.
@@ -604,6 +611,10 @@ function update(appState: AppState, props: IModaqControlProps): void {
                 appState.setCustomExportInterval(props.customExport.customExportInterval);
             }
         }
+    }
+
+    if (props.customProtest !== appState.uiState.customProtest) {
+        appState.uiState.setCustomProtest(props.customProtest);
     }
 
     if (props.hideNewGame !== appState.uiState.hideNewGame) {
