@@ -36,6 +36,17 @@ import { checkMassingerPacket, IMassingerCheck, MASSINGER_TARGET, subcatOf } fro
 import { pruneOldRoundTimings, useScorecard } from "./Scorecard";
 import { DirectorMessages } from "./DirectorMessages";
 import { PhoneAlerts, ReadOnPhone, usePhoneHost } from "./PhoneReading";
+import {
+    InviteButton,
+    PhoneGameSetup,
+    removeFromRoom,
+    SetupBar,
+    TeamCard,
+    TeamPicker,
+    UnplacedPlayers,
+    useSmallScreen,
+} from "./PhoneSetup";
+import { ILineupRow, lineupKey, normName, rollCall } from "./rollCall";
 import { MicCheck } from "./MicCheck";
 import {
     IMassingerState,
@@ -1186,6 +1197,8 @@ function KlaxonHeader(props: { code: string }): JSX.Element {
     const [copied, setCopied] = React.useState(false);
     const [micCheck, setMicCheck] = React.useState(false);
     const [phone, setPhone] = React.useState(false);
+    // On a phone the actions are folded away
+    const [open, setOpen] = React.useState(false);
     // In a tournament room the crumbs name the tournament (its rooms and
     // standings) and the room, as the players' room page does.
     const [where, setWhere] = React.useState<{ roomName?: string; tcode?: string; tname?: string }>({});
@@ -1218,7 +1231,10 @@ function KlaxonHeader(props: { code: string }): JSX.Element {
         setTimeout(() => setCopied(false), 1200);
     };
     return (
-        <header className="kx-bar">
+        <header className={"kx-bar" + (open ? " open" : "")}>
+            <button className="kx-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+                {open ? "Close" : "Menu"}
+            </button>
             <nav className="kx-crumbs" aria-label="Breadcrumb">
                 <a className="kx-crumb kx-mark" href="/">
                     Klaxon
@@ -1615,6 +1631,7 @@ function ModeratorBody(): JSX.Element {
     }
 
     const teams = teamsFromRoster(rosterPlayers);
+    const isSmall = useSmallScreen();
 
     // Let the moderator bring their own roster (registration QBJ) — parsed
     // locally to feed MODAQ's New Game player pool, without touching the
@@ -1902,6 +1919,141 @@ function ModeratorBody(): JSX.Element {
             setSetupMsg("");
         };
 
+        const previousGames =
+            clientRef.current && !roomState?.tournamentCode && (
+            <PreviousGames
+                client={clientRef.current}
+                showRound={true}
+                onLoad={async (g) => {
+                    const client = clientRef.current!;
+                    const game = await stagePreviousGame(client, g.id, (r) => `klaxon-${code}-${r}`);
+                    try {
+                        localStorage.setItem("bz_modaqLive:" + code, game.round);
+                    } catch {
+                        /* ignore */
+                    }
+                    // The snapshot carries its own packet; the server's copy
+                    // (if the round's file is still there) is only a fallback.
+                    let packet: IPacket = ({ tossups: [], bonuses: [] } as unknown) as IPacket;
+                    try {
+                        packet = await KlaxonApi.getPacket<IPacket>(code, client.token, game.round);
+                    } catch {
+                        /* fine */
+                    }
+                    setRound(game.round);
+                    await enterReading(client, game.round, packet, rosterPlayers, tournamentFormat);
+                }}
+            />
+        );
+
+        if (isSmall) {
+            const label = (r: string): string => (/^\d/.test(r) ? `Round ${r}` : r);
+            const own = (
+                <>
+                    <label className={"ps-file" + (packetFile != undefined ? " set" : "")}>
+                        <span>{packetFile?.name ?? "Choose a packet file"}</span>
+                        <small>{packetFile != undefined ? "Change" : "PDF, Word or JSON"}</small>
+                        <input
+                            type="file"
+                            accept={PACKET_ACCEPT}
+                            onChange={(e) => {
+                                setPacketFile(e.target.files?.[0]);
+                                setSetupMsg("");
+                            }}
+                        />
+                    </label>
+                    <label className="ps-field">
+                        <span>Round name</span>
+                        <input
+                            type="text"
+                            value={round}
+                            onChange={(e) => {
+                                setRound(e.target.value);
+                                setPacketPicked(true);
+                            }}
+                        />
+                    </label>
+                    {!centralRoster && (
+                        <label className={"ps-file" + (teams.length > 0 ? " set" : "")}>
+                            <span>{teams.length > 0 ? `Roster: ${teams.length} teams` : "Roster file (optional)"}</span>
+                            <small>{teams.length > 0 ? "Change" : ".qbj or .json"}</small>
+                            <input
+                                type="file"
+                                accept=".qbj,.json,application/json"
+                                onChange={(e) => onRosterFile(e.target.files?.[0])}
+                            />
+                        </label>
+                    )}
+                </>
+            );
+            return (
+                <div className="ps">
+                    <div className="ps-top">
+                        <h1>{serverPackets.length > 0 ? "Pick a packet" : "New game"}</h1>
+                        <InviteButton code={code} />
+                    </div>
+                    {clientRef.current ? <DirectorMessages client={clientRef.current} /> : undefined}
+                    {clientRef.current ? <JoinRequests client={clientRef.current} state={roomState} /> : undefined}
+                    {serverPackets.length > 0 ? (
+                        <>
+                            <div className="ps-tiles" role="radiogroup" aria-label="Released tournament packets">
+                                {serverPackets.map((r) => {
+                                    const active = packetPicked && !packetFile && trimmed === r;
+                                    const row = tournament?.schedule?.find((s) => s.room === code && String(s.round) === r);
+                                    return (
+                                        <button
+                                            key={r}
+                                            type="button"
+                                            role="radio"
+                                            className={"ps-tile" + (active ? " in" : "")}
+                                            aria-checked={active}
+                                            onClick={() => chooseRound(r)}
+                                        >
+                                            <span className="ps-tick" aria-hidden="true">
+                                                {active ? "✓" : ""}
+                                            </span>
+                                            <span className="ps-who">
+                                                <b>{label(r)}</b>
+                                                {row != undefined && (
+                                                    <small>{(row.teams ?? []).filter(Boolean).join(" v ") || "In this room"}</small>
+                                                )}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            <details className="ps-fold">
+                                <summary>Read your own packet</summary>
+                                {own}
+                            </details>
+                        </>
+                    ) : (
+                        <>
+                            {roomState?.tournamentCode && <p className="ps-note">No packet released to this room yet.</p>}
+                            {own}
+                        </>
+                    )}
+                    {previousGames}
+                    <SetupBar
+                        status={
+                            setupMsg !== ""
+                                ? setupMsg
+                                : packetReady
+                                ? packetFile != undefined
+                                    ? `Your packet, as ${label(trimmed)}`
+                                    : label(trimmed)
+                                : packetPicked && serverPackets.length > 0
+                                ? `No packet for ${label(trimmed)}.`
+                                : "Choose a packet."
+                        }
+                        label={starting ? "Loading…" : "Next: teams"}
+                        disabled={!canStart}
+                        onGo={() => void onStart()}
+                    />
+                </div>
+            );
+        }
+
         return (
             <div className="mod-center mod-setup">
                 <h1>MODAQ moderator · room {code}</h1>
@@ -2019,31 +2171,7 @@ function ModeratorBody(): JSX.Element {
                     </button>
                 </div>
                 <p className="msg">{setupMsg}</p>
-                {clientRef.current && !roomState?.tournamentCode && (
-                    <PreviousGames
-                        client={clientRef.current}
-                        showRound={true}
-                        onLoad={async (g) => {
-                            const client = clientRef.current!;
-                            const game = await stagePreviousGame(client, g.id, (r) => `klaxon-${code}-${r}`);
-                            try {
-                                localStorage.setItem("bz_modaqLive:" + code, game.round);
-                            } catch {
-                                /* ignore */
-                            }
-                            // The snapshot carries its own packet; the server's copy
-                            // (if the round's file is still there) is only a fallback.
-                            let packet: IPacket = ({ tossups: [], bonuses: [] } as unknown) as IPacket;
-                            try {
-                                packet = await KlaxonApi.getPacket<IPacket>(code, client.token, game.round);
-                            } catch {
-                                /* fine */
-                            }
-                            setRound(game.round);
-                            await enterReading(client, game.round, packet, rosterPlayers, tournamentFormat);
-                        }}
-                    />
-                )}
+                {previousGames}
             </div>
         );
     }
@@ -2056,6 +2184,9 @@ function ModeratorBody(): JSX.Element {
                 round={pickban.round}
                 roomState={roomState}
                 pickBan={pickban.pickBan}
+                scheduledTeams={
+                    tournament?.schedule?.find((r) => r.room === code && String(r.round) === pickban.round)?.teams
+                }
                 packetCheck={pickban.packetCheck}
                 tossupCount={pickban.packet.tossups.length}
                 timerSecDefault={pickban.options?.timerSec ?? tournamentFormat?.massingerTimerSec ?? 30}
@@ -2331,6 +2462,8 @@ function TeamLobby(props: {
     controlDefault: MassingerControl;
     firstDefault: number;
     initialTeams?: IGameTeam[];
+    // The two teams the schedule has in this room this round, if it has any.
+    scheduledTeams?: string[];
     // The roster the game will be set up from: the tournament's, or a file the
     // moderator chose on the setup screen.
     rosterPlayers?: IPlayer[];
@@ -2349,6 +2482,7 @@ function TeamLobby(props: {
         controlDefault,
         firstDefault,
         initialTeams,
+        scheduledTeams,
         rosterPlayers,
         onCancel,
         onReady,
@@ -2367,12 +2501,19 @@ function TeamLobby(props: {
         // Alphabetical, so a moderator finds a team in a long list by name.
         return names.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }));
     }, [rosterPlayers]);
-    // Only a two-team roster can be filled in for the moderator.
+    // Filled in for the moderator: the teams on the schedule, or the only two there are.
+    const scheduled = React.useMemo(() => {
+        const found = (scheduledTeams ?? [])
+            .map((name) => rosterTeams.find((team) => normName(team) === normName(name)))
+            .filter((name): name is string => name != undefined);
+        return found.length === 2 && found[0] !== found[1] ? found : [];
+    }, [scheduledTeams, rosterTeams]);
+    const expected = scheduled.length === 2 ? scheduled : rosterTeams.length === 2 ? rosterTeams : ["", ""];
     const [teamA, setTeamA] = React.useState(
-        initialTeams?.[0]?.name ?? (rosterTeams.length === 2 ? rosterTeams[0] : "")
+        initialTeams?.[0]?.name ?? expected[0]
     );
     const [teamB, setTeamB] = React.useState(
-        initialTeams?.[1]?.name ?? (rosterTeams.length === 2 ? rosterTeams[1] : "")
+        initialTeams?.[1]?.name ?? expected[1]
     );
     const [copied, setCopied] = React.useState(false);
     // Pick/ban options. -1 for who picks first is a coin flip, made by the server.
@@ -2395,19 +2536,29 @@ function TeamLobby(props: {
         for (const team of initialTeams ?? []) out[normName(team.name)] = [...team.players, ...(team.bench ?? [])];
         return out;
     });
-    // Whether the player was connected when the moderator made each call: "not
-    // here" said of someone who then connects isn't a decision to sit them out.
+    // Whether the player was connected at each (see rollCall).
     const [playingAt, setPlayingAt] = React.useState<Record<string, boolean>>({});
     const [draft, setDraft] = React.useState<Record<string, string>>({});
+    const addPlayers = (team: string, names: string[]): void => {
+        const key = normName(team);
+        setAdded({ ...added, [key]: [...(added[key] ?? []), ...names] });
+        const next = { ...playing };
+        for (const name of names) next[lineupKey(team, name)] = true;
+        setPlaying(next);
+    };
     const addPlayer = (team: string): void => {
         const name = (draft[normName(team)] ?? "").trim();
         if (!name) return;
-        const key = normName(team);
-        setAdded({ ...added, [key]: [...(added[key] ?? []), name] });
-        setPlaying({ ...playing, [lineupKey(team, name)]: true });
-        setDraft({ ...draft, [key]: "" });
+        addPlayers(team, [name]);
+        setDraft({ ...draft, [normName(team)]: "" });
+    };
+    const setPlays = (team: string, row: ILineupRow, plays: boolean): void => {
+        const k = lineupKey(team, row.name);
+        setPlaying({ ...playing, [k]: plays });
+        setPlayingAt({ ...playingAt, [k]: row.online });
     };
 
+    const isSmall = useSmallScreen();
     // Tell the room this step is happening, so players see that a game (and,
     // in MASSINGER, a pick/ban) is coming and which team they're on, instead
     // of a plain buzzer.
@@ -2438,41 +2589,15 @@ function TeamLobby(props: {
         connected.filter((m) => normName(m.effectiveTeam) === normName(name));
     const unassigned = connected.filter((m) => !teamNames.some((name) => normName(name) === normName(m.effectiveTeam)));
 
-    // Each team's lineup, as a roll call: its roster players, then anyone on
-    // the team here who isn't on the roster. Whoever is connected plays unless
-    // the moderator sits them out; whoever isn't is not here (and comes into
-    // the game when they connect) unless the moderator expects them. With
-    // nobody on the team here yet, the roster's starters are expected.
-    const lineup = (team: string): ILineupRow[] => {
-        const here = onTeam(team);
-        const hereName = (m: IRoomMember): string => m.rosterPlayer || m.name;
-        const rows: ILineupRow[] = [];
-        const seen = new Set<string>();
-        const add = (name: string, rosterStarter: boolean): void => {
-            const key = normName(name);
-            if (!key || seen.has(key)) return;
-            seen.add(key);
-            const member = here.find((m) => normName(hereName(m)) === key);
-            const byDefault = here.length > 0 ? member != undefined : rosterStarter;
-            const online = member != undefined;
-            const k = lineupKey(team, name);
-            const said = playing[k];
-            const holds = said === true || (said === false && (playingAt[k] == undefined || playingAt[k] === online));
-            rows.push({
-                name: name.trim(),
-                online,
-                devices: member?.devices ?? (online ? 1 : 0),
-                captain: member?.isCaptain === true,
-                playing: holds ? (said as boolean) : byDefault,
-            });
-        };
-        for (const p of rosterPlayers ?? []) {
-            if (normName(p.teamName) === normName(team)) add(p.name, p.isStarter !== false);
-        }
-        for (const m of here) add(hereName(m), true);
-        for (const name of added[normName(team)] ?? []) add(name, true);
-        return rows;
-    };
+    const lineup = (team: string): ILineupRow[] =>
+        rollCall({
+            team,
+            connected,
+            roster: rosterPlayers ?? [],
+            added: added[normName(team)] ?? [],
+            playing,
+            playingAt,
+        });
     const lineups = namesReady ? teamNames.map((name) => ({ name, rows: lineup(name) })) : [];
 
     const missingCaptains = captainsWanted ? teamNames.filter((name) => !onTeam(name).some((m) => m.isCaptain)) : [];
@@ -2542,6 +2667,211 @@ function TeamLobby(props: {
         );
     };
 
+    const pickBanSection = (
+        <>
+            {!pickBan && packetCheck != undefined && (
+                <div className="lobby-pickban">
+                    <h2>Pick/ban</h2>
+                    <div className="ms-packet-check bad" role="alert">
+                        <strong>No pick/ban for this round.</strong> This game reads the whole packet.
+                        <ul>
+                            {packetCheck.issues.map((issue) => (
+                                <li key={issue.kind}>{issue.text}</li>
+                            ))}
+                        </ul>
+                        If that&apos;s wrong, ask the director to fix the packet and Replace it. Then restart
+                        the round.
+                    </div>
+                </div>
+            )}
+            {pickBan && (
+                <div className="lobby-pickban">
+                    <h2>Pick/ban</h2>
+                    <p className="hint">{pickBanSummary(tossupCount, control)}</p>
+                    {packetCheck != undefined && packetCheck.issues.length > 0 && (
+                        <div className="ms-packet-check warn" role="note">
+                            <strong>Check this packet&apos;s subcategories.</strong>
+                            <ul>
+                                {packetCheck.issues.map((issue) => (
+                                    <li key={issue.kind + issue.text}>{issue.text}</li>
+                                ))}
+                            </ul>
+                            The pick/ban works, but the board may look off. The director can fix the packet and
+                            Replace it.
+                        </div>
+                    )}
+                    {control !== "random" && (
+                        <>
+                            <label htmlFor="ms-first">Which team picks first?</label>
+                            <select
+                                id="ms-first"
+                                value={firstIndex}
+                                onChange={(e) => setFirstIndex(Number(e.target.value))}
+                            >
+                                <option value={-1}>Random (coin flip)</option>
+                                {namesReady &&
+                                    teamNames.map((name, index) => (
+                                        <option key={name} value={index}>
+                                            {name}
+                                        </option>
+                                    ))}
+                            </select>
+                        </>
+                    )}
+                    <label htmlFor="ms-control">Who makes the picks?</label>
+                    <select
+                        id="ms-control"
+                        value={control}
+                        onChange={(e) => setControl(e.target.value as MassingerControl)}
+                    >
+                        {CONTROL_LABELS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                                {option.label}
+                            </option>
+                        ))}
+                    </select>
+                    {control !== "random" && (
+                        <>
+                            <label htmlFor="ms-timer">Seconds per pick (0 = no timer)</label>
+                            <input
+                                id="ms-timer"
+                                type="number"
+                                min={0}
+                                max={300}
+                                value={timerSec}
+                                onChange={(e) => setTimerSec(Number(e.target.value))}
+                            />
+                            <p className="hint">Out of time: a random pick is made.</p>
+                        </>
+                    )}
+                </div>
+            )}
+        </>
+    );
+
+    if (isSmall) {
+        const here = (name: string): number => onTeam(name).length;
+        const likely = (rosterTeams.length > 0
+            ? rosterTeams
+            : Array.from(new Set(connected.map((m) => (m.effectiveTeam ?? "").trim()).filter((n) => n !== "")))
+        )
+            .filter((name) => scheduled.includes(name) || here(name) > 0 || teamsHere.has(normName(name)))
+            .filter((name) => !teamNames.some((other) => normName(other) === normName(name)))
+            .sort((a, b) => here(b) - here(a))
+            .slice(0, 6)
+            .map((name) => ({
+                name,
+                why: here(name) > 0 ? `${here(name)} here` : scheduled.includes(name) ? "Scheduled" : "In the room",
+            }));
+        const other = (value: string): string[] => rosterTeams.filter((name) => normName(name) !== normName(value));
+        const cards = [
+            { value: teamA, set: setTeamA, against: teamB, label: "First team" },
+            { value: teamB, set: setTeamB, against: teamA, label: "Second team" },
+        ];
+        // The roster knows which team they're on, so they're most likely here for another game
+        const elsewhere = pickBan
+            ? []
+            : unassigned.filter((m) => rosterTeams.some((name) => normName(name) === normName(m.effectiveTeam)));
+        const homeless = unassigned.filter((m) => !elsewhere.includes(m));
+        const status = !namesReady
+            ? teamNames.length < 2
+                ? "Pick both teams."
+                : "Pick two different teams."
+            : nobodyListed.length > 0
+            ? `Add a player for ${nobodyListed.join(" and ")}.`
+            : nobodyPlaying.length > 0
+            ? `Tap someone in for ${nobodyPlaying.join(" and ")}.`
+            : pickBan && unassigned.length > 0
+            ? "Put everyone on a team first."
+            : pickBan && connected.length > 0 && emptyTeams.length > 0
+            ? `Nobody is here for ${emptyTeams.join(" or ")}.`
+            : lineups.map((l) => l.rows.filter((r) => r.playing).length).join(" v ") + " players";
+        return (
+            <div className="mod-shell">
+                <div className="mod-main ps">
+                    <div className="ps-top">
+                        <button className="ps-link" onClick={onCancel}>
+                            ‹ Packets
+                        </button>
+                        <h1>{/^\d/.test(round) ? `Round ${round}` : round}</h1>
+                        <InviteButton code={code} />
+                    </div>
+                    <JoinRequests client={client} state={roomState} />
+                    {namesReady && (
+                        <UnplacedPlayers
+                            members={homeless}
+                            teamNames={teamNames}
+                            onPlace={(m, team) =>
+                                client.massinger({ action: "set_member_team", playerId: m.id, team })
+                            }
+                            onRemove={(m) => removeFromRoom(client, m)}
+                        />
+                    )}
+                    {cards.map((c, index) =>
+                        c.value.trim() === "" ? (
+                            // One at a time: a team tapped here fills this one, and the next comes up
+                            index === 0 || teamA.trim() !== "" ? (
+                                <TeamPicker
+                                    key={c.label}
+                                    label={c.label}
+                                    teams={other(c.against)}
+                                    likely={likely}
+                                    onPick={c.set}
+                                />
+                            ) : undefined
+                        ) : (
+                            <TeamCard
+                                key={c.label}
+                                name={c.value}
+                                title={<h2>{c.value}</h2>}
+                                rows={lineup(c.value)}
+                                note={teamsHere.has(normName(c.value)) ? "Team phone: in the room" : undefined}
+                                empty="Nobody listed yet."
+                                onToggle={(r) => setPlays(c.value, r, !r.playing)}
+                                onAdd={(names) => addPlayers(c.value, names)}
+                                action={
+                                    <button
+                                        className="ps-link"
+                                        aria-label={`Change ${c.value}`}
+                                        onClick={() => c.set("")}
+                                    >
+                                        Change
+                                    </button>
+                                }
+                            />
+                        )
+                    )}
+                    {pickBanSection}
+                    {namesReady && missingCaptains.length > 0 && (
+                        <div className="ms-warn">
+                            No captain for {missingCaptains.join(" or ")}. Mark one below or make their picks yourself.
+                        </div>
+                    )}
+                    {connected.length > 0 && (
+                        <details className="ps-fold" open={captainsWanted && missingCaptains.length > 0}>
+                            <summary>
+                                {connected.length} connected
+                                {elsewhere.length > 0 ? `, ${elsewhere.length} from other teams` : ""}
+                            </summary>
+                            <ConnectedPlayers
+                                roomState={roomState}
+                                client={client}
+                                teamNames={namesReady ? teamNames : undefined}
+                                showCaptains={captainsWanted && namesReady}
+                                allowRemove={true}
+                            />
+                        </details>
+                    )}
+                    <details className="ps-fold ps-buzzer">
+                        <summary>Buzzer</summary>
+                        <BuzzPanel client={client} state={roomState} hidePlayers />
+                    </details>
+                    <SetupBar status={status} label={!pickBan ? "Start the game" : control === "random" ? "Draw the bans" : "Begin pick/ban"} disabled={!canStart} onGo={start} />
+                </div>
+            </div>
+        );
+    }
+
     return (
         <div className="mod-shell">
             <div className="mod-main">
@@ -2590,11 +2920,7 @@ function TeamLobby(props: {
                                                                 type="checkbox"
                                                                 checked={r.playing}
                                                                 aria-label={`${r.name} plays`}
-                                                                onChange={(e) => {
-                                                                    const k = lineupKey(l.name, r.name);
-                                                                    setPlaying({ ...playing, [k]: e.target.checked });
-                                                                    setPlayingAt({ ...playingAt, [k]: r.online });
-                                                                }}
+                                                                onChange={(e) => setPlays(l.name, r, e.target.checked)}
                                                             />{" "}
                                                             {r.name}
                                                         </label>
@@ -2697,83 +3023,7 @@ function TeamLobby(props: {
                         </p>
                     )}
 
-                    {!pickBan && packetCheck != undefined && (
-                        <div className="lobby-pickban">
-                            <h2>Pick/ban</h2>
-                            <div className="ms-packet-check bad" role="alert">
-                                <strong>No pick/ban for this round.</strong> This game reads the whole packet.
-                                <ul>
-                                    {packetCheck.issues.map((issue) => (
-                                        <li key={issue.kind}>{issue.text}</li>
-                                    ))}
-                                </ul>
-                                If that&apos;s wrong, ask the director to fix the packet and Replace it. Then restart
-                                the round.
-                            </div>
-                        </div>
-                    )}
-                    {pickBan && (
-                        <div className="lobby-pickban">
-                            <h2>Pick/ban</h2>
-                            <p className="hint">{pickBanSummary(tossupCount, control)}</p>
-                            {packetCheck != undefined && packetCheck.issues.length > 0 && (
-                                <div className="ms-packet-check warn" role="note">
-                                    <strong>Check this packet&apos;s subcategories.</strong>
-                                    <ul>
-                                        {packetCheck.issues.map((issue) => (
-                                            <li key={issue.kind + issue.text}>{issue.text}</li>
-                                        ))}
-                                    </ul>
-                                    The pick/ban works, but the board may look off. The director can fix the packet and
-                                    Replace it.
-                                </div>
-                            )}
-                            {control !== "random" && (
-                                <>
-                                    <label htmlFor="ms-first">Which team picks first?</label>
-                                    <select
-                                        id="ms-first"
-                                        value={firstIndex}
-                                        onChange={(e) => setFirstIndex(Number(e.target.value))}
-                                    >
-                                        <option value={-1}>Random (coin flip)</option>
-                                        {namesReady &&
-                                            teamNames.map((name, index) => (
-                                                <option key={name} value={index}>
-                                                    {name}
-                                                </option>
-                                            ))}
-                                    </select>
-                                </>
-                            )}
-                            <label htmlFor="ms-control">Who makes the picks?</label>
-                            <select
-                                id="ms-control"
-                                value={control}
-                                onChange={(e) => setControl(e.target.value as MassingerControl)}
-                            >
-                                {CONTROL_LABELS.map((option) => (
-                                    <option key={option.value} value={option.value}>
-                                        {option.label}
-                                    </option>
-                                ))}
-                            </select>
-                            {control !== "random" && (
-                                <>
-                                    <label htmlFor="ms-timer">Seconds per pick (0 = no timer)</label>
-                                    <input
-                                        id="ms-timer"
-                                        type="number"
-                                        min={0}
-                                        max={300}
-                                        value={timerSec}
-                                        onChange={(e) => setTimerSec(Number(e.target.value))}
-                                    />
-                                    <p className="hint">Out of time: a random pick is made.</p>
-                                </>
-                            )}
-                        </div>
-                    )}
+                    {pickBanSection}
 
                     <div>
                         <button className="primary" disabled={!canStart} onClick={start}>
@@ -2802,22 +3052,6 @@ function TeamLobby(props: {
         </div>
     );
 }
-
-interface ILineupRow {
-    name: string;
-    online: boolean;
-    devices: number;
-    captain: boolean;
-    playing: boolean;
-}
-
-// Team and player names compared the way the room compares them.
-const normName = (v: string | null | undefined): string =>
-    (v ?? "")
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, " ")
-        .trim();
-const lineupKey = (team: string, player: string): string => `${normName(team)}|${normName(player)}`;
 
 const CONTROL_LABELS: { value: MassingerControl; label: string; hint: string }[] = [
     {
@@ -4094,6 +4328,7 @@ function LiteReading(props: {
     };
 
     const showStart = gameLoaded === false;
+    const isSmall = useSmallScreen();
     const scorecard = useScorecard(code, client.token, `g${roomState?.gameNumber ?? 1}`, null);
     return (
         <div className="mod-shell">
@@ -4169,7 +4404,33 @@ function LiteReading(props: {
                         }}
                     />
                 )}
-                {showStart && (
+                {showStart && isSmall && !staging && (
+                    <PhoneGameSetup
+                        client={client}
+                        code={code}
+                        gameNumber={roomState?.gameNumber ?? 1}
+                        roomState={roomState}
+                        knownTeams={teams.map((t) => t.name)}
+                        status={status}
+                        error={error}
+                        readPacket={async (file) => {
+                            setError("");
+                            try {
+                                const { packet, name } = await readPacketFile(file, setStatus);
+                                return { packet, packetName: name };
+                            } catch (e) {
+                                setError((e as Error).message);
+                                return undefined;
+                            } finally {
+                                setStatus("");
+                            }
+                        }}
+                        onStart={(game) =>
+                            setHostGame({ gameFormat: GameFormats.StandardPowersMACFGameFormat, ...game })
+                        }
+                    />
+                )}
+                {showStart && !isSmall && (
                     <div className="pk-start">
                         <div className="pk-start-head">
                             <h2>Start packet {roomState?.gameNumber ?? 1}</h2>

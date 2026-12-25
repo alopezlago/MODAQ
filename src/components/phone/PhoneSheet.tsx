@@ -8,6 +8,7 @@ import { useGameMenuItems } from "../GameBar";
 import { IPhoneHost } from "../../contexts/PhoneHostContext";
 import { AppState } from "../../state/AppState";
 import { GameState } from "../../state/GameState";
+import * as PhoneView from "../../state/PhoneView";
 import { largestSizeChange, smallestSizeChange } from "../../state/PhoneView";
 import { UIState } from "../../state/UIState";
 import { getPlayerPoints } from "./PhoneScores";
@@ -27,11 +28,13 @@ const desktopOnly: ReadonlySet<string> = new Set([
 
 /** Everything that isn't the question: the score, the size of the text, and the game's menus a level at a time. */
 export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps): JSX.Element {
-    const { appState, host } = props;
+    const { appState, host, reading } = props;
     const game: GameState = appState.activeGame;
     const uiState: UIState = appState.uiState;
     const menus: IContextualMenuItem[] = useGameMenuItems();
     const [path, setPath] = React.useState<string[]>([]);
+    // A player opened from their name in the score goes back there
+    const [fromScore, setFromScore] = React.useState(false);
     const sheetRef: React.MutableRefObject<HTMLDivElement | null> = React.useRef(null);
     const depth: number = path.length;
     React.useEffect(() => {
@@ -70,6 +73,13 @@ export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps):
 
         title = item.text;
         rows = flatten(item.subMenuProps.items);
+        // Nothing to choose between ("Enter", for someone on the bench): what's in it, at once
+        while (rows.length === 1 && rows[0].subMenuProps != undefined) {
+            rows = [
+                { key: `${rows[0].key}Header`, text: rows[0].text, itemType: ContextualMenuItemType.Header },
+                ...flatten(rows[0].subMenuProps.items),
+            ];
+        }
     }
 
     const rowList: JSX.Element = (
@@ -85,6 +95,10 @@ export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps):
                         aria-pressed={item.canCheck ? item.checked === true : undefined}
                         onClick={(event) => {
                             if (item.subMenuProps != undefined) {
+                                if (path.length === 0) {
+                                    setFromScore(false);
+                                }
+
                                 setPath([...path, item.key]);
                                 return;
                             }
@@ -110,7 +124,7 @@ export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps):
     if (title != undefined) {
         body = (
             <>
-                <button className="mq-ph-row mq-ph-back" style={{ borderTop: 0 }} onClick={() => setPath(path.slice(0, -1))}>
+                <button className="mq-ph-row mq-ph-back" style={{ borderTop: 0 }} onClick={() => setPath(path.length === 2 && path[0] === "player" && fromScore ? [] : path.slice(0, -1))}>
                     <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
                         <path d="M9 2L4 7l5 5" fill="none" stroke="currentColor" strokeWidth="2.5" />
                     </svg>
@@ -147,12 +161,18 @@ export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps):
                                               <span className="mq-ph-num">{plain(scores[index] ?? 0)}</span>
                                           </h3>
                                           {game.getPlayers(name).map((player) => (
-                                              <p key={player.name} className={active.has(player) ? undefined : "out"}>
+                                              <button
+                                                  key={player.name}
+                                                  className={`mq-ph-person${active.has(player) ? "" : " out"}`}
+                                                  aria-label={`${player.name}, ${plain(pointsOf(player))}: substitute or leave`}
+                                                  onClick={() => {
+                                                      setFromScore(true);
+                                                      setPath(["player", `active_${name}_${player.name}`]);
+                                                  }}
+                                              >
                                                   <span>{player.name}</span>
-                                                  <span className="mq-ph-num">
-                                                      {plain(pointsOf(player))}
-                                                  </span>
-                                              </p>
+                                                  <span className="mq-ph-num">{plain(pointsOf(player))}</span>
+                                              </button>
                                           ))}
                                       </div>
                                   );
@@ -208,6 +228,68 @@ export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps):
                         +
                     </button>
                 </div>
+                <div className="mq-ph-set">
+                    <span>Line spacing</span>
+                    <button
+                        className="mq-ph-btn"
+                        aria-label="Lines closer together"
+                        disabled={reading.lineSpacing <= PhoneView.smallestLineSpacing}
+                        onClick={() => props.onReadingChange({ lineSpacing: reading.lineSpacing - PhoneView.lineSpacingStep })}
+                    >
+                        −
+                    </button>
+                    <button
+                        className="mq-ph-btn"
+                        aria-label="Lines further apart"
+                        disabled={reading.lineSpacing >= PhoneView.largestLineSpacing}
+                        onClick={() => props.onReadingChange({ lineSpacing: reading.lineSpacing + PhoneView.lineSpacingStep })}
+                    >
+                        +
+                    </button>
+                </div>
+                <div className="mq-ph-set">
+                    <span>
+                        Auto-scroll tossups
+                        <small>
+                            {uiState.trackReaderWithMicrophone
+                                ? "Larger text that follows your voice."
+                                : "Larger text. Start sets it moving."}
+                        </small>
+                    </span>
+                    <button
+                        className={`mq-ph-btn${reading.autoScroll ? " on" : ""}`}
+                        role="switch"
+                        aria-checked={reading.autoScroll}
+                        aria-label="Auto-scroll tossups"
+                        onClick={() => props.onReadingChange({ autoScroll: !reading.autoScroll })}
+                    >
+                        {reading.autoScroll ? "On" : "Off"}
+                    </button>
+                </div>
+                {reading.autoScroll && (
+                    <div className="mq-ph-set">
+                        <span>
+                            Scroll speed
+                            <small>{reading.pace} words a minute</small>
+                        </span>
+                        <button
+                            className="mq-ph-btn"
+                            aria-label="Slower"
+                            disabled={reading.pace <= PhoneView.slowestPace}
+                            onClick={() => props.onReadingChange({ pace: reading.pace - PhoneView.paceStep })}
+                        >
+                            −
+                        </button>
+                        <button
+                            className="mq-ph-btn"
+                            aria-label="Faster"
+                            disabled={reading.pace >= PhoneView.fastestPace}
+                            onClick={() => props.onReadingChange({ pace: reading.pace + PhoneView.paceStep })}
+                        >
+                            +
+                        </button>
+                    </div>
+                )}
                 <div className="mq-ph-rows">
                     {host != undefined && (
                         <button
@@ -264,6 +346,8 @@ export interface IPhoneSheetProps {
     metadata: string | undefined;
     sizeChange: number;
     onSizeChange: (change: number) => void;
+    reading: PhoneView.IReadingOptions;
+    onReadingChange: (change: Partial<PhoneView.IReadingOptions>) => void;
 
     /** Goes to another question, so that it can be undone */
     onMove: (action: () => void) => void;

@@ -32,6 +32,7 @@ import { IWho, PhonePick, PhoneRule } from "./PhoneBuzzMenu";
 import { IBox, IMenuPlacement, nearestBox, placeMenu } from "./PhoneMenuPlacement";
 import { signed } from "./PhoneScores";
 import { PhoneSheet } from "./PhoneSheet";
+import { useAutoScroll } from "./useAutoScroll";
 
 // A tap that lands just as the screen changes was meant for what was there before
 const settleInMs = 300;
@@ -108,6 +109,7 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
 
     const [sheet, setSheet] = React.useState(false);
     const [sizeChange, setSizeChange] = React.useState(PhoneView.loadSizeChange);
+    const [reading, setReading] = React.useState(PhoneView.loadReadingOptions);
     const [isNew, setIsNew] = React.useState(() => !PhoneView.hasUsedPhoneView());
     const [steps, setSteps] = React.useState<IStep[]>([]);
     const [undone, setUndone] = React.useState<string | undefined>(undefined);
@@ -267,14 +269,14 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
         openMenu(wordIndex, waiting);
     };
 
-    const rule = (isCorrect: boolean): void => {
-        if (player == undefined || cycle == undefined) {
+    const rule = (isCorrect: boolean, who: IWho | undefined = player): void => {
+        if (who == undefined || cycle == undefined) {
             return;
         }
 
-        if (editing != undefined && isSame(editing.who, player) && (editing.ruled === "right") === isCorrect) {
+        if (editing != undefined && isSame(editing.who, who) && (editing.ruled === "right") === isCorrect) {
             const buzz: ITossupAnswerEvent | undefined = ruledAt(mark);
-            if (isSame(buzz?.marker.player, player)) {
+            if (isSame(buzz?.marker.player, who)) {
                 // Already so
                 closeMenu();
                 return;
@@ -283,7 +285,7 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
 
         const recorded: Player | undefined = TossupQuestionController.recordRuling(
             appState,
-            player,
+            who,
             mark,
             isCorrect,
             editing?.who
@@ -294,12 +296,12 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
         }
 
         const points: number = TossupQuestionController.getPlayerBuzzState(appState, recorded).buzzPoints;
-        const hadHostBuzz: boolean = waiting != undefined && isSame(waiting, player);
+        const hadHostBuzz: boolean = waiting != undefined && isSame(waiting, who);
         addStep({
             kind: "rule",
-            label: `${player.name} ${isCorrect ? "correct" : "wrong"}, ${signed(points)}`,
+            label: `${who.name} ${isCorrect ? "correct" : "wrong"}, ${signed(points)}`,
             wordIndex: mark,
-            player,
+            player: who,
             hadHostBuzz,
         });
         if (hadHostBuzz) {
@@ -319,7 +321,7 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
             }
         } else {
             setHeard(mark);
-            if (waiting != undefined && !hadHostBuzz && waiting.teamName !== player.teamName) {
+            if (waiting != undefined && !hadHostBuzz && waiting.teamName !== who.teamName) {
                 // Someone else is already at the front of the queue, as after an undo
                 openMenu(mark, waiting);
             } else {
@@ -450,6 +452,8 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
     const foldRef: React.MutableRefObject<HTMLDivElement | null> = React.useRef(null);
     const windowKey: string = useWindowKey();
     const [folds, setFolds] = React.useState(false);
+    const [overflows, setOverflows] = React.useState(false);
+    const isScrolled: boolean = reading.autoScroll && !onBonus;
 
     // As large as fits, once per question: the text never changes size or moves while it's being read. A bonus too long
     // for that is read at a comfortable size and scrolls, each part folding once it's ruled on.
@@ -460,21 +464,36 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
             return;
         }
 
+        // The spacing the reader chose comes on top, so that more of it doesn't mean smaller letters
+        text.style.lineHeight = String(PhoneView.usualLineSpacing / 100);
         let size: number = largestText;
         const fits = (): boolean => {
             text.style.fontSize = `${size}px`;
             return scroller.scrollHeight <= scroller.clientHeight;
         };
-        while (!fits() && size > smallestText) {
+        while (!fits() && size > smallestText && !isScrolled) {
             size -= 0.5;
         }
 
         const isLongBonus: boolean = onBonus && scroller.scrollHeight > scroller.clientHeight;
         text.style.fontSize = `${(isLongBonus ? longBonusText : size) + sizeChange}px`;
+        text.style.lineHeight = String(reading.lineSpacing / 100);
         setFolds(onBonus && scroller.scrollHeight > scroller.clientHeight + 1);
+        setOverflows(scroller.scrollHeight > scroller.clientHeight + 4);
         scroller.scrollTop = 0;
         // Only these: not every render, or the question would resize as its marks and prompts come and go
-    }, [questionKey, sizeChange, windowKey, uiState.fontFamily]);
+    }, [questionKey, sizeChange, reading.lineSpacing, isScrolled, windowKey, uiState.fontFamily]);
+
+    const canScroll: boolean = isScrolled && overflows && isLive && !isOpen && waiting == undefined;
+    const autoScroll = useAutoScroll({
+        scrollRef,
+        isOn: isScrolled,
+        isBlocked: !canScroll || sheet || answerOpen,
+        questionKey,
+        pace: reading.pace,
+        livePosition: uiState.trackReaderWithMicrophone ? uiState.readerFollowerLivePosition : -1,
+        heard,
+    });
 
     // Whether the answer is cut short, for its More button
     const [isLongAnswer, setIsLongAnswer] = React.useState(false);
@@ -500,10 +519,12 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
     });
 
     // ---- Placing the menu -------------------------------------------------------------------------------------------
-    const [compact, setCompact] = React.useState(false);
+    // How far the menu has been cut down to fit: 1 has tighter rows, and 2 asks for the team first
+    const [squeeze, setSqueeze] = React.useState(0);
+    const [withBench, setWithBench] = React.useState(false);
     const [placement, setPlacement] = React.useState<IMenuPlacement | undefined>(undefined);
     const [answerHeight, setAnswerHeight] = React.useState(300);
-    const menuKey = `${screenKey}/${mark}/${answerOpen}/${windowKey}`;
+    const menuKey = `${screenKey}/${mark}/${answerOpen}/${withBench}/${windowKey}`;
     const measuredKey: React.MutableRefObject<string> = React.useRef("");
     React.useLayoutEffect(() => {
         const scroller: HTMLDivElement | null = scrollRef.current;
@@ -519,8 +540,12 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
                 setPlacement(undefined);
             }
 
-            if (compact) {
-                setCompact(false);
+            if (squeeze > 0) {
+                setSqueeze(0);
+            }
+
+            if (withBench) {
+                setWithBench(false);
             }
 
             return;
@@ -528,9 +553,9 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
 
         const isFresh: boolean = measuredKey.current !== menuKey;
         measuredKey.current = menuKey;
-        if (isFresh && compact) {
+        if (isFresh && squeeze > 0) {
             // Start from the whole menu again
-            setCompact(false);
+            setSqueeze(0);
             return;
         }
 
@@ -544,17 +569,20 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
             ? Math.max(0, (answerRef.current?.querySelector<HTMLElement>(".mq-ph-full")?.offsetHeight ?? 0) - (answerRef.current?.offsetHeight ?? 0))
             : 0;
         menu.style.maxHeight = "";
+        // Over the word it can cover the score bar too, but under it the answer line stays in sight
         const place = (): IMenuPlacement =>
             placeMenu({
-                viewTop: scroller.scrollTop,
+                viewTop: scroller.scrollTop - scroller.offsetTop,
                 viewBottom: scroller.scrollTop + scroller.clientHeight - covered,
                 wordTop: word.offsetTop,
                 wordBottom: word.offsetTop + word.offsetHeight,
                 menuHeight: menu.offsetHeight,
             });
         let next: IMenuPlacement = place();
-        if (!next.fits && !compact) {
-            setCompact(true);
+        // Where not even the teams would fit, the question has to scroll anyway (below), so it's still both teams' players
+        const room: number = Math.max(word.offsetTop - scroller.scrollTop + scroller.offsetTop, scroller.scrollTop + scroller.clientHeight - covered - word.offsetTop - word.offsetHeight);
+        if (!next.fits && (squeeze === 0 || (squeeze === 1 && room > 130))) {
+            setSqueeze(squeeze + 1);
             return;
         }
 
@@ -563,8 +591,14 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
             scroller.style.paddingBottom = `${scroller.clientHeight}px`;
             scroller.scrollTop = word.offsetTop - 6;
             next = place();
+            if (!next.fits && squeeze < 2) {
+                setSqueeze(2);
+                return;
+            }
         }
 
+        // On the screen, not in the text
+        next = { ...next, top: next.top - scroller.scrollTop + scroller.offsetTop };
         menu.style.maxHeight = next.maxHeight == undefined ? "" : `${next.maxHeight}px`;
         if (placement?.top !== next.top || placement.maxHeight !== next.maxHeight) {
             setPlacement(next);
@@ -615,10 +649,12 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
     };
     React.useEffect(() => () => window.clearTimeout(hold.current), []);
     const onPointerDown = (event: React.PointerEvent): void => {
-        if (onBonus || sheet || event.button > 0 || (event.target as Element).closest(".mq-ph-menu") != null) {
+        if (onBonus || sheet || event.button > 0) {
             return;
         }
 
+        // Hold still while it's being tapped
+        autoScroll.stop();
         const index: number = wordNear(event.clientX, event.clientY);
         if (index < 0) {
             return;
@@ -710,7 +746,9 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
         status = `${waiting.name} buzzed in`;
     } else if (onBonus) {
         const points: number = parts.reduce((sum, part) => sum + (part.teamName === cycle?.bonusAnswer?.receivingTeamName ? part.points : 0), 0);
-        status = `${cycle?.bonusAnswer?.receivingTeamName ?? cycle?.correctBuzz?.marker.player.teamName ?? "Bonus"}: ${points}`;
+        // Not the team's name and a number: that reads as its score
+        const most: number = (bonus?.parts ?? []).reduce((sum, part) => sum + part.value, 0);
+        status = most > 0 ? `Bonus: ${points} of ${most}` : `Bonus: ${points}`;
     } else if (cycle?.correctBuzz != undefined) {
         status = `${cycle.correctBuzz.marker.player.name} ${signed(game.getBuzzScore(cycle, cycle.correctBuzz))}`;
     } else if (isDead) {
@@ -734,8 +772,8 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
 
     const head: JSX.Element = (
         <button className="mq-ph-head" aria-label="Score and game menu" onClick={() => setSheet(true)}>
-            <span className="mq-ph-head-q">
-                {onBonus ? `Bonus ${bonusIndex + 1}` : `Tossup ${tossup != undefined ? tossupIndex + 1 : cycleIndex + 1}`}
+            <span className={`mq-ph-head-q${headTeams.length === 0 ? " alone" : ""}`}>
+                {onBonus ? `B${bonusIndex + 1}` : `T${tossup != undefined ? tossupIndex + 1 : cycleIndex + 1}`}
             </span>
             {headTeams.map((entry) => (
                 <span key={entry.name} className="mq-ph-head-team">
@@ -841,7 +879,7 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
             {head}
             <div
                 ref={scrollRef}
-                className="mq-ph-scroll"
+                className={isOpen ? "mq-ph-scroll held" : "mq-ph-scroll"}
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
@@ -851,44 +889,6 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
                 <div ref={textRef} className="mq-ph-text mq-ph-q">
                     {cycle != undefined ? question : undefined}
                 </div>
-                {isOpen && tossup != undefined && (
-                    <div
-                        ref={menuRef}
-                        className={`mq-ph-menu ${player == undefined ? "pick" : "rule"}`}
-                        role="dialog"
-                        aria-label={player == undefined ? "Who buzzed?" : "Rule on the buzz"}
-                        style={{ top: placement?.top ?? 0, visibility: placement == undefined ? "hidden" : "visible" }}
-                    >
-                        {player == undefined ? (
-                            <PhonePick
-                                appState={appState}
-                                word={wordTexts[mark] === "End" && mark === wordTexts.length - 1 ? "" : trimWord(wordTexts[mark] ?? "")}
-                                teamFirst={compact}
-                                team={team}
-                                onTeam={sure(setTeam)}
-                                onPick={sure((who: IWho) => setPlayer({ name: who.name, teamName: who.teamName }))}
-                                onCancel={closeMenu}
-                            />
-                        ) : (
-                            <PhoneRule
-                                appState={appState}
-                                tossup={tossup}
-                                player={player}
-                                detail={detail}
-                                wordIndex={mark}
-                                words={wordTexts}
-                                compact={compact}
-                                ruled={editing?.ruled}
-                                clearLabel={editing != undefined ? "Remove" : isHostBuzz ? "Clear" : "Cancel"}
-                                onChange={sure(() => setPlayer(undefined))}
-                                onClear={sure(clear)}
-                                onClose={closeMenu}
-                                onMove={(index) => tapWord(index)}
-                                onRule={sure(rule)}
-                            />
-                        )}
-                    </div>
-                )}
             </div>
             {!onBonus && cycle != undefined && (
                 <>
@@ -943,6 +943,11 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
                         </button>
                     )
                 )}
+                {canScroll && (
+                    <button className="mq-ph-go" aria-pressed={autoScroll.isRunning} onClick={autoScroll.toggle}>
+                        {autoScroll.isRunning ? "Stop" : "Start"}
+                    </button>
+                )}
                 <button
                     className={`mq-ph-next${isBonusOver || isDead || cycle?.correctBuzz != undefined && !onBonus ? " up" : ""}`}
                     disabled={isOpen}
@@ -963,6 +968,50 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
                     {nextLabel}
                 </button>
             </div>
+            {isOpen && tossup != undefined && (
+                <div
+                    ref={menuRef}
+                    className={`mq-ph-menu ${player == undefined ? "pick" : "rule"}`}
+                    role="dialog"
+                    aria-label={player == undefined ? "Who buzzed?" : "Rule on the buzz"}
+                    style={{ top: placement?.top ?? 0, visibility: placement == undefined ? "hidden" : "visible" }}
+                >
+                    {player == undefined ? (
+                        <PhonePick
+                            appState={appState}
+                            word={wordTexts[mark] === "End" && mark === wordTexts.length - 1 ? "" : trimWord(wordTexts[mark] ?? "")}
+                            tight={squeeze > 0}
+                            teamFirst={squeeze > 1}
+                            withBench={withBench}
+                            onBench={sure(() => setWithBench(true))}
+                            team={team}
+                            onTeam={sure(setTeam)}
+                            onPick={sure((who: IWho) => setPlayer({ name: who.name, teamName: who.teamName }))}
+                            onRule={sure((who: IWho, isCorrect: boolean) =>
+                                rule(isCorrect, { name: who.name, teamName: who.teamName })
+                            )}
+                            onCancel={closeMenu}
+                        />
+                    ) : (
+                        <PhoneRule
+                            appState={appState}
+                            tossup={tossup}
+                            player={player}
+                            detail={detail}
+                            wordIndex={mark}
+                            words={wordTexts}
+                            compact={squeeze > 0}
+                            ruled={editing?.ruled}
+                            clearLabel={editing != undefined ? "Remove" : isHostBuzz ? "Clear" : "Cancel"}
+                            onChange={sure(() => setPlayer(undefined))}
+                            onClear={sure(clear)}
+                            onClose={closeMenu}
+                            onMove={(index) => tapWord(index)}
+                            onRule={sure((isCorrect: boolean) => rule(isCorrect))}
+                        />
+                    )}
+                </div>
+            )}
             {aim >= 0 && <AimBubble scroller={scrollRef.current} words={wordTexts} wordIndex={aim} />}
             {sheet && (
                 <PhoneSheet
@@ -974,6 +1023,12 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
                         const next: number = PhoneView.clampSizeChange(change);
                         setSizeChange(next);
                         PhoneView.saveSizeChange(next);
+                    }}
+                    reading={reading}
+                    onReadingChange={(change) => {
+                        const next: PhoneView.IReadingOptions = PhoneView.cleanReadingOptions({ ...reading, ...change });
+                        setReading(next);
+                        PhoneView.saveReadingOptions(next);
                     }}
                     onMove={move}
                     onClose={() => setSheet(false)}

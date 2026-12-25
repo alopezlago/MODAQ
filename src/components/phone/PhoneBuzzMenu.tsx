@@ -18,6 +18,7 @@ export interface IWho {
 interface IPickable extends IWho {
     /** Not in the game at this tossup: ruling on them puts them in */
     isOut: boolean;
+    hasBuzzer?: boolean;
 }
 
 /** Who buzzed? Both teams side by side, or where that doesn't fit, the team first. */
@@ -27,16 +28,20 @@ export const PhonePick = observer(function PhonePick(props: IPhonePickProps): JS
     const cycle: Cycle | undefined = game.cycles[appState.uiState.cycleIndex];
     const [everyTeam, setEveryTeam] = React.useState(false);
 
-    // Out of game players aren't listed where the host keeps the roster in step (they'd be the whole bench), only the
-    // one who buzzed in
-    const pickable = (teamName: string): IPickable[] => [
+    // The bench would crowd out the players in the game, so it's a tap away. Someone on it who buzzed in is listed.
+    const everyone = (teamName: string): IPickable[] => [
         ...Array.from(game.getActivePlayers(teamName, appState.uiState.cycleIndex).values())
             .filter((player: Player) => player.name.trim() !== "")
             .map((player: Player) => ({ name: player.name, teamName, isOut: false })),
         ...TossupQuestionController.getOutOfGamePlayers(appState)
             .filter((player) => player.teamName === teamName)
-            .map((player) => ({ name: player.name, teamName, isOut: true })),
+            .map((player) => ({ name: player.name, teamName, isOut: true, hasBuzzer: player.hasBuzzer })),
     ];
+    const pickable = (teamName: string): IPickable[] => {
+        const all: IPickable[] = everyone(teamName);
+        const playing: IPickable[] = all.filter((player) => !player.isOut || player.hasBuzzer);
+        return props.withBench || playing.length === 0 ? all : playing;
+    };
 
     // A team that has had its answer can't buzz again
     const tossupIndex: number = game.getTossupIndex(appState.uiState.cycleIndex);
@@ -49,14 +54,19 @@ export const PhonePick = observer(function PhonePick(props: IPhonePickProps): JS
     const canWiden: boolean = left.length > 0 && left.length < game.teamNames.length;
     const teams: string[] = left.length === 0 || everyTeam ? game.teamNames : left;
 
+    // Ruled on right here; the name opens the full ruling, to move the buzz to another word first
     const nameButton = (player: IPickable): JSX.Element => (
-        <button
-            key={`${player.teamName}/${player.name}`}
-            className={`mq-ph-name${player.isOut ? " out" : ""}`}
-            onClick={() => props.onPick(player)}
-        >
-            {player.name}
-        </button>
+        <div key={`${player.teamName}/${player.name}`} className={`mq-ph-cell${player.isOut ? " out" : ""}`}>
+            <button className="mq-ph-name" style={nameStyle(player.name)} onClick={() => props.onPick(player)}>
+                {player.name}
+            </button>
+            <button className="no" aria-label={`${player.name} wrong`} onClick={() => props.onRule(player, false)}>
+                <Cross />
+            </button>
+            <button className="yes" aria-label={`${player.name} correct`} onClick={() => props.onRule(player, true)}>
+                <Check />
+            </button>
+        </div>
     );
 
     const head = (title: string, onTeams?: () => void): JSX.Element => (
@@ -79,6 +89,12 @@ export const PhonePick = observer(function PhonePick(props: IPhonePickProps): JS
                 {game.isIndividualGame ? "Everyone" : "Every team"}
             </button>
         ) : undefined;
+    const bench = (of: string[]): JSX.Element | undefined =>
+        of.some((name) => pickable(name).length < everyone(name).length) ? (
+            <button className="mq-ph-link mq-ph-note" onClick={props.onBench}>
+                Someone on the bench
+            </button>
+        ) : undefined;
     const outNote = (players: IPickable[]): JSX.Element | undefined =>
         players.some((player) => player.isOut) ? (
             <div className="mq-ph-note">Dashed: not in the game. A ruling puts them in from tossup 1.</div>
@@ -93,6 +109,7 @@ export const PhonePick = observer(function PhonePick(props: IPhonePickProps): JS
                     {players.map(nameButton)}
                     {outNote(players)}
                     {widen}
+                    {bench(teams)}
                 </div>
             </div>
         );
@@ -108,6 +125,7 @@ export const PhonePick = observer(function PhonePick(props: IPhonePickProps): JS
                     {players.map(nameButton)}
                     {outNote(players)}
                     {widen}
+                    {bench([team])}
                 </div>
             </div>
         );
@@ -117,9 +135,9 @@ export const PhonePick = observer(function PhonePick(props: IPhonePickProps): JS
         return (
             <div className="mq-ph-pick">
                 {head(onWhat)}
-                <div className="mq-ph-cols">
+                <div className="mq-ph-cols teams">
                     {teams.map((name) => (
-                        <button key={name} className="mq-ph-name team" onClick={() => props.onTeam(name)}>
+                        <button key={name} className="mq-ph-team" onClick={() => props.onTeam(name)}>
                             {name}
                         </button>
                     ))}
@@ -129,19 +147,28 @@ export const PhonePick = observer(function PhonePick(props: IPhonePickProps): JS
         );
     }
 
+    // Both teams share their rows, so a name that takes two lines doesn't push one side out of step with the other
     const all: IPickable[][] = teams.map(pickable);
+    const rows: number = 1 + Math.max(...all.map((players) => players.length));
     return (
-        <div className="mq-ph-pick">
-            {head(onWhat)}
+        <div className={`mq-ph-pick${props.tight ? " tight" : ""}`}>
+            {props.tight ? (
+                <button className="mq-ph-link mq-ph-x" aria-label="Cancel" onClick={props.onCancel}>
+                    <Cross />
+                </button>
+            ) : (
+                head(onWhat)
+            )}
             <div className="mq-ph-cols">
                 {teams.map((name, index) => (
-                    <div key={name} className="mq-ph-col">
+                    <div key={name} className="mq-ph-col" style={{ gridRow: `span ${rows}` }}>
                         <b>{name}</b>
                         {all[index].map(nameButton)}
                     </div>
                 ))}
                 {outNote(all.flat())}
                 {widen}
+                {bench(teams)}
             </div>
         </div>
     );
@@ -151,12 +178,41 @@ export interface IPhonePickProps {
     appState: AppState;
     word: string;
 
+    /** Little room: closer rows, and no title */
+    tight: boolean;
+
+    withBench: boolean;
+    onBench: () => void;
+
     /** There's no room for every name: ask for the team, then list its players */
     teamFirst: boolean;
     team: string | undefined;
     onTeam: (team: string | undefined) => void;
     onPick: (player: IWho) => void;
+    onRule: (player: IWho, isCorrect: boolean) => void;
     onCancel: () => void;
+}
+
+// Small enough that the longest word of the name isn't broken between the two buttons
+function nameStyle(name: string): React.CSSProperties {
+    const longest: number = Math.max(1, ...name.split(/[\s-]+/).map((word) => word.length));
+    return { fontSize: `clamp(11px, calc((min(100vw, 584px) - var(--name-room, 250px)) / ${(longest * 1.26).toFixed(1)}), 17px)` };
+}
+
+function Cross(): JSX.Element {
+    return (
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+            <path d="M3 3l12 12M15 3L3 15" fill="none" stroke="currentColor" strokeWidth="3" />
+        </svg>
+    );
+}
+
+function Check(): JSX.Element {
+    return (
+        <svg width="20" height="18" viewBox="0 0 20 18" aria-hidden="true">
+            <path d="M2 9l6 6L18 3" fill="none" stroke="currentColor" strokeWidth="3" />
+        </svg>
+    );
 }
 
 /** Wrong or correct, and on which word */

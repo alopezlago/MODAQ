@@ -83,7 +83,8 @@ async function expectMenuClearOfWord(page: Page, index: number): Promise<void> {
     const at = (await word(page, index).boundingBox())!;
     expect(box.y >= at.y + at.height || box.y + box.height <= at.y).toBe(true);
     const view = (await page.locator(".mq-ph-scroll").boundingBox())!;
-    expect(box.y).toBeGreaterThanOrEqual(view.y);
+    // It may cover the score bar, never the answer
+    expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height).toBeLessThanOrEqual(view.y + view.height + 1);
 }
 
@@ -103,7 +104,7 @@ test.describe("Phone view", () => {
         await shot(page, "3-rule");
         expect(await word(page, 30).boundingBox()).toEqual(before);
         await press(page, "Correct +15");
-        await expect(phone.getByRole("button", { name: "Score and game menu" })).toContainText("Bonus 1");
+        await expect(phone.getByRole("button", { name: "Score and game menu" })).toContainText("B1");
         await shot(page, "4-bonus");
 
         // A long bonus folds each part as it's ruled on
@@ -119,7 +120,7 @@ test.describe("Phone view", () => {
         await press(page, "Part 3 correct");
         await expect(phone.getByRole("status")).toContainText("30");
         await press(page, "Next tossup");
-        await expect(phone.getByRole("button", { name: "Score and game menu" })).toContainText("Tossup 2");
+        await expect(phone.getByRole("button", { name: "Score and game menu" })).toContainText("T2");
         await expect(phone.getByRole("button", { name: "Score and game menu" })).toContainText("45");
     });
 
@@ -174,7 +175,7 @@ test.describe("Phone view", () => {
         await word(page, 20).click();
         await expectMenuClearOfWord(page, 20);
         await shot(page, "14-three");
-        const team = page.locator(".mq-ph-name.team").nth(2);
+        const team = page.locator(".mq-ph-team").nth(2);
         await page.waitForTimeout(350);
         if (await team.isVisible()) {
             await team.click();
@@ -183,6 +184,53 @@ test.describe("Phone view", () => {
         await press(page, /^Wrong/);
         await expect(phone.getByRole("status")).toContainText("Cleo wrong");
         await shot(page, "15-three");
+    });
+
+    test("Two taps rule on a buzz, and the teams' players line up", async ({ page }) => {
+        const phone = await startOnPhone(page, undefined, async () => {
+            await page.getByLabel("First team").fill(`${TEAM_ALPHA} and a Lamb on a Table by Someone`);
+            await page.getByLabel("Name").nth(0).fill("Michał Gerasimiuk-Vasquez");
+        });
+        await word(page, 3).click();
+        const tops = await page
+            .locator(".mq-ph-col")
+            .evaluateAll((cols) =>
+                cols.map((col) => Array.from(col.querySelectorAll(".mq-ph-cell")).map((c) => c.getBoundingClientRect().top))
+            );
+        expect(tops[0][0]).toBe(tops[1][0]);
+        await press(page, "Bob wrong");
+        await expect(phone.getByRole("status")).toContainText("Bob wrong, −5");
+        await word(page, 20).click();
+        await press(page, "Amy correct");
+        await expect(phone.getByRole("button", { name: "Score and game menu" })).toContainText("B1");
+        await expect(phone.getByRole("status")).toContainText("Bonus: 0 of 30");
+        // From the score, a player's name opens what can be done with them
+        await press(page, "Score and game menu");
+        await phone.getByRole("button", { name: /^Amy, 1\d/ }).click();
+        await expect(phone.getByRole("button", { name: "Leave" })).toBeVisible();
+    });
+
+    test("Line spacing and auto-scroll", async ({ page }) => {
+        const phone = await startOnPhone(page);
+        const height = async (): Promise<number> =>
+            page.locator(".mq-ph-text").evaluate((element) => parseFloat(getComputedStyle(element).lineHeight));
+        const before = await height();
+        await expect(phone.getByRole("button", { name: "Start" })).toHaveCount(0);
+        await press(page, "Score and game menu");
+        await phone.getByRole("button", { name: "Lines further apart" }).click();
+        expect(await height()).toBeGreaterThan(before);
+        await phone.getByRole("switch", { name: "Auto-scroll tossups" }).click();
+        await phone.getByRole("button", { name: "Close the game menu" }).click({ position: { x: 100, y: 10 } });
+        await press(page, "Start");
+        const top = async (): Promise<number> => page.locator(".mq-ph-scroll").evaluate((element) => element.scrollTop);
+        await expect.poll(top, { timeout: 15000 }).toBeGreaterThan(20);
+        await expect(phone.getByRole("button", { name: "Stop" })).toBeVisible();
+        // A tap stops it, on the word that was tapped
+        await page.mouse.click(150, 300);
+        await expect(page.locator(".mq-ph-menu")).toBeVisible();
+        const held = await top();
+        await page.waitForTimeout(500);
+        expect(await top()).toBe(held);
     });
 
     test("Holding and sliding picks the word under the finger", async ({ page }) => {
@@ -272,7 +320,7 @@ test.describe("Phone view", () => {
         await expect(phone).toHaveCount(0);
         await page.getByRole("button", { name: "Phone view" }).click();
         await expect(phone).toBeVisible();
-        await expect(phone).toContainText("Tossup 1");
+        await expect(phone).toContainText("T1");
     });
 
     for (const [width, height] of [
@@ -296,7 +344,7 @@ test.describe("Phone view", () => {
                 await word(page, index).click();
                 await expectMenuClearOfWord(page, index);
                 await page.waitForTimeout(350);
-                const team = page.locator(".mq-ph-name.team").first();
+                const team = page.locator(".mq-ph-team").first();
                 if (await team.isVisible()) {
                     if (index === 18) await shot(page, `team-${width}x${height}`);
                     await team.click();

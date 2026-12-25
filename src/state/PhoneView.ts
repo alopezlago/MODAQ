@@ -7,12 +7,56 @@ export type PhoneViewChoice = "on" | "off";
 const choiceKey = "modaq-phone-view";
 const sizeKey = "modaq-phone-size";
 const usedKey = "modaq-phone-used";
+const readingKey = "modaq-phone-reading";
 
 /** Where the phone view comes up by itself: a narrow window, or a phone on its side */
 export const smallScreenQuery = "(max-width: 600px), (max-height: 480px) and (pointer: coarse)";
 
 export const smallestSizeChange = -4;
 export const largestSizeChange = 6;
+
+// The question's line height, in hundredths
+export const usualLineSpacing = 138;
+export const smallestLineSpacing = 118;
+export const largestLineSpacing = 218;
+export const lineSpacingStep = 20;
+
+// Words a minute
+export const usualPace = 170;
+export const slowestPace = 90;
+export const fastestPace = 300;
+export const paceStep = 10;
+
+/** How the question is laid out and moves, as the reader set it on this device */
+export interface IReadingOptions {
+    lineSpacing: number;
+
+    /** Tossups are set large, and Start moves them along at `pace` (or with the reader's voice, if it's followed) */
+    autoScroll: boolean;
+    pace: number;
+}
+
+export function loadReadingOptions(): IReadingOptions {
+    try {
+        return cleanReadingOptions(JSON.parse(read(readingKey) ?? "{}"));
+    } catch {
+        return cleanReadingOptions({});
+    }
+}
+
+export function saveReadingOptions(options: IReadingOptions): void {
+    write(readingKey, JSON.stringify(options));
+}
+
+export function cleanReadingOptions(options: Partial<IReadingOptions> | null): IReadingOptions {
+    const within = (value: unknown, least: number, most: number, usual: number): number =>
+        typeof value === "number" && Number.isFinite(value) ? Math.max(least, Math.min(most, Math.round(value))) : usual;
+    return {
+        lineSpacing: within(options?.lineSpacing, smallestLineSpacing, largestLineSpacing, usualLineSpacing),
+        autoScroll: options?.autoScroll === true,
+        pace: within(options?.pace, slowestPace, fastestPace, usualPace),
+    };
+}
 
 export function loadPhoneViewChoice(): PhoneViewChoice | undefined {
     const value: string | undefined = read(choiceKey);

@@ -4371,14 +4371,31 @@ body.modaq-phone .kx-phone-panel-close {
     width: 100%;
     height: auto;
 }
-/* Setting up on a phone: the crumbs on one line, what's beside them on the next. */
-@media (max-width: 600px) {
+/* Setting up on a phone: the crumbs on one line, the rest behind Menu. */
+.kx-more {
+    display: none;
+}
+@media (max-width: 600px), (max-height: 480px) and (pointer: coarse) {
     .kx-bar {
-        flex-direction: column;
-        align-items: stretch;
+        flex-direction: row-reverse;
+        flex-wrap: wrap;
         height: auto;
+        padding: 4px 8px 4px 16px;
+    }
+    .kx-more {
+        display: block;
+        flex: none;
+        min-height: 44px;
+        padding: 0 8px;
+        border: 0;
+        background: transparent;
+        color: var(--kx-accent);
+        font: inherit;
+        font-weight: 700;
     }
     .kx-crumbs {
+        flex: 1;
+        min-width: 0;
         flex-wrap: nowrap;
         overflow: hidden;
         white-space: nowrap;
@@ -4388,11 +4405,410 @@ body.modaq-phone .kx-phone-panel-close {
         overflow: hidden;
         text-overflow: ellipsis;
     }
-    .kx-right {
+    .kx-bar .kx-right {
+        display: none;
+        flex-basis: 100%;
         flex-wrap: wrap;
+        padding: 4px 8px 8px 0;
     }
-    .kx-to-phone,
-    .kx-crumbs [aria-current="page"] {
+    .kx-bar.open .kx-right {
+        display: flex;
+    }
+    .kx-right .kx-action,
+    .kx-right .kx-theme {
+        box-sizing: border-box;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 44px;
+        min-height: 44px;
+        font-size: 1rem;
+    }
+    .kx-right .kx-to-phone,
+    .kx-crumbs [aria-current="page"],
+    .kx-crumbs .kx-sep:nth-last-child(2) {
         display: none;
     }
+}
+
+/* --- Setting up a game on a phone (PhoneSetup.tsx) ------------------------------- */
+.ps {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 6px 16px 110px;
+    font-size: 16px;
+}
+.ps h1,
+.ps h2,
+.ps p {
+    margin: 0;
+}
+.ps h1 {
+    flex: 1;
+    min-width: 0;
+    font-size: 1.3rem;
+    overflow-wrap: anywhere;
+}
+.ps h2 {
+    min-width: 0;
+    font-size: 1.1rem;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+.ps button,
+.ps input,
+.ps select {
+    font: inherit;
+    touch-action: manipulation;
+}
+/* Under 16 px, iPhones zoom the page in on a tapped box */
+.ps input[type="text"],
+.ps select {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 48px;
+    margin: 0;
+    padding: 0 12px;
+    border: 1px solid var(--m-control-line, #8a8886);
+    border-radius: 6px;
+    background: var(--m-surface, #fff);
+    color: var(--m-text, #17130d);
+    font-size: 16px;
+}
+.ps .ps-link {
+    flex: none;
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: var(--m-accent, #0078d4);
+    font-weight: 600;
+    cursor: pointer;
+}
+.ps .ps-link:disabled {
+    opacity: 0.45;
+}
+.ps-top {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 48px;
+    margin-bottom: 6px;
+}
+.ps-team,
+.ps-unplaced,
+.ps-fold,
+.ps .lobby-pickban {
+    margin-top: 18px;
+}
+.ps-team-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    margin-bottom: 6px;
+}
+.mod-main .ps {
+    padding-inline: 4px;
+}
+/* The setup screen says which packet it is; only the buttons beside that are wanted */
+.mod-shell:has(.ps-bar) .mod-changebar > :first-child,
+.mod-shell:has(.ps-bar) .mod-changebar:not(:has(button)) {
+    display: none;
+}
+.ps-team-head h2 {
+    flex: 1;
+}
+.ps-count,
+.ps-note,
+.ps small {
+    color: var(--m-muted, #666);
+}
+.ps-count {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+}
+.ps-note {
+    padding-bottom: 8px;
+}
+.ps small {
+    font-size: 0.88rem;
+}
+.ps .ps-team-head .ps-name {
+    flex: 1;
+    min-width: 0;
+    font-size: 1.1rem;
+    font-weight: 700;
+}
+.ps-tiles,
+.ps-likely {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+.ps-likely {
+    margin-bottom: 8px;
+}
+.ps .ps-tile {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    min-height: 56px;
+    padding: 6px 10px;
+    border: 1px solid var(--m-control-line, #8a8886);
+    border-radius: 8px;
+    background: var(--m-surface, #fff);
+    color: var(--m-text, #17130d);
+    line-height: 1.2;
+    text-align: left;
+    cursor: pointer;
+}
+.ps .ps-tile.in {
+    border-color: var(--m-accent, #0078d4);
+    background: color-mix(in srgb, var(--m-accent, #0078d4) 12%, var(--m-surface, #fff));
+    box-shadow: inset 0 0 0 1px var(--m-accent, #0078d4);
+}
+.ps .ps-tile.ps-new {
+    justify-content: center;
+    border-style: dashed;
+    background: transparent;
+    color: var(--m-accent, #0078d4);
+    font-weight: 600;
+}
+.ps-tick {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border: 2px solid var(--m-control-line, #8a8886);
+    border-radius: 5px;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1;
+}
+.ps-tile.in .ps-tick {
+    border-color: var(--m-accent-fill, #0078d4);
+    background: var(--m-accent-fill, #0078d4);
+    color: var(--m-on-strong, #fff);
+}
+@media (max-width: 350px) {
+    .ps {
+        padding-inline: 12px;
+    }
+    .ps .ps-tile {
+        gap: 7px;
+        padding-inline: 8px;
+        font-size: 14px;
+    }
+    .ps h1 {
+        font-size: 1.1rem;
+    }
+}
+[role="radiogroup"] .ps-tick {
+    border-radius: 50%;
+}
+.ps-who {
+    min-width: 0;
+}
+.ps-who b,
+.ps-who small {
+    display: block;
+    overflow-wrap: anywhere;
+}
+.ps-who b {
+    font-weight: 600;
+}
+.ps-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 5px;
+    border-radius: 50%;
+    background: var(--m-ok, #0b6a0b);
+}
+.ps-add {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+}
+.ps-add input {
+    flex: 1;
+    min-width: 0;
+}
+.ps .ps-add button,
+.ps .ps-places button {
+    min-height: 48px;
+    padding: 4px 16px;
+    border: 1px solid var(--m-control-line, #8a8886);
+    border-radius: 6px;
+    background: var(--m-surface, #fff);
+    color: var(--m-text, #17130d);
+    font-weight: 600;
+}
+.ps-unplaced {
+    padding: 12px;
+    border-radius: 8px;
+    background: var(--m-warn-bg, #fff4ce);
+}
+.ps-place {
+    margin-top: 8px;
+}
+.ps-place > div:first-child {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0 8px;
+}
+.ps-place > div:first-child .ps-link {
+    margin-left: auto;
+}
+.ps-places {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+.ps .ps-places button {
+    padding: 4px 8px;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
+.ps-file {
+    position: relative;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 60px;
+    margin-top: 8px;
+    padding: 6px 14px;
+    border: 2px dashed var(--m-control-line, #8a8886);
+    border-radius: 8px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.ps-file.set {
+    border-style: solid;
+    border-color: var(--m-accent, #0078d4);
+}
+.ps-file span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.ps-file small {
+    flex: none;
+    font-weight: 400;
+}
+.ps-file input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+.ps-file:focus-within {
+    outline: 3px solid var(--m-accent, #0078d4);
+    outline-offset: 2px;
+}
+.ps-field {
+    display: block;
+    margin-top: 14px;
+}
+.ps-field span {
+    display: block;
+    margin-bottom: 4px;
+    font-weight: 600;
+}
+.ps .ps-error {
+    margin-top: 8px;
+    color: var(--m-bad, #a4262c);
+}
+.ps-more {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 16px;
+    margin-top: 12px;
+}
+.ps-fold > summary {
+    min-height: 44px;
+    line-height: 44px;
+    color: var(--m-accent, #0078d4);
+    font-weight: 600;
+    cursor: pointer;
+}
+/* The page has these already */
+.ps-buzzer .klaxon-join-requests {
+    display: none;
+}
+.ps .lobby-pickban h2 {
+    margin-bottom: 4px;
+}
+.ps .lobby-pickban label {
+    display: block;
+    margin: 14px 0 4px;
+    font-weight: 600;
+}
+.ps .lobby-pickban input[type="number"] {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 48px;
+    padding: 0 12px;
+    font-size: 16px;
+}
+.ps .klaxon-join-requests button,
+.ps .klaxon-join-requests select,
+.ps .ms-players button,
+.ps .ms-players select {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 1rem;
+}
+.ps .klaxon-join-requests .kjr-actions input[type="text"] {
+    flex: 1 1 100%;
+    width: 100%;
+}
+.ps-bar {
+    position: fixed;
+    z-index: 20;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 72px;
+    box-sizing: border-box;
+    padding: 8px 16px max(8px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--m-line, #e1dfdd);
+    background: var(--m-surface, #fff);
+    color: var(--m-text, #17130d);
+}
+.ps-bar > span {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+.ps .ps-bar .primary {
+    flex: none;
+    min-height: 52px;
+    padding: 0 22px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--m-accent-fill, #0078d4);
+    color: var(--m-on-strong, #fff);
+    font-weight: 700;
+}
+.ps .ps-bar .primary:disabled {
+    background: var(--m-line-strong, #c8c6c4);
+    color: var(--m-surface, #fff);
+}
+/* The room's buzz panel under a setup screen: clear of the bar */
+.mod-shell:has(.ps-bar) > .mod-side {
+    padding-bottom: 100px;
 }
