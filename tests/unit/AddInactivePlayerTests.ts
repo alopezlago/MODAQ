@@ -134,6 +134,18 @@ describe("AddInactivePlayerTests", () => {
 
         expect(secondCycleLeaveEvents[0].outPlayer).to.equal(playerToLeave);
     });
+    it("addInactivePlayer on the same cycle as their leave undoes the leave", () => {
+        const appState: AppState = initializeApp();
+        const playerToLeave: Player = defaultExistingPlayers[0];
+        appState.game.cycles[2].addPlayerLeaves(playerToLeave);
+        appState.game.addInactivePlayer(playerToLeave, 2);
+
+        expect(appState.game.cycles[2].playerLeaves ?? []).to.be.empty;
+        expect(appState.game.cycles[2].playerJoins ?? []).to.be.empty;
+
+        const activePlayers: Player[] = [...appState.game.getActivePlayers(playerToLeave.teamName, 2)];
+        expect(activePlayers.filter((player) => player === playerToLeave)).to.have.length(1);
+    });
     it("addInactivePlayer but player was already subbed in", () => {
         const appState: AppState = initializeApp();
         appState.game.cycles[1].addSwapSubstitution(defaultInactivePlayer, defaultExistingPlayers[0]);

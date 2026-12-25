@@ -3,13 +3,14 @@ import { observer } from "mobx-react-lite";
 
 import { IPlayerJoinsEvent } from "../../state/Events";
 import { CycleItem } from "./CycleItem";
+import { Cycle } from "../../state/Cycle";
 import { GameState } from "../../state/GameState";
 
 export const PlayerJoinsCycleItem = observer(function PlayerJoinsCycleItem(
     props: IPlayerJoinsCycleItemProps
 ): JSX.Element {
     const deleteHandler = () => {
-        props.game.removeNewPlayer(props.join.inPlayer);
+        props.game.removePlayerJoin(props.cycle, props.join);
     };
     return (
         <CycleItem
@@ -20,6 +21,7 @@ export const PlayerJoinsCycleItem = observer(function PlayerJoinsCycleItem(
 });
 
 export interface IPlayerJoinsCycleItemProps {
+    cycle: Cycle;
     game: GameState;
     join: IPlayerJoinsEvent;
 }
