@@ -3,7 +3,7 @@ import { makeAutoObservable, observable } from "mobx";
 import { ignore } from "mobx-sync";
 
 import * as GameFormats from "./GameFormats";
-import { ITossupProtestEvent, IBonusProtestEvent } from "./Events";
+import { ITossupProtestEvent, IBonusProtestEvent, IProtestDetails } from "./Events";
 import {
     IPendingFromSheetsNewGameState,
     IPendingNewGame,
@@ -20,7 +20,7 @@ import { DialogState } from "./DialogState";
 import { IGameFormat } from "./IGameFormat";
 import { BuzzMenuState } from "./BuzzMenuState";
 import { ICustomExport } from "./CustomExport";
-import { ICustomProtest } from "./CustomProtest";
+import { ICustomProtest, ProtestAction } from "./CustomProtest";
 import { ModalVisibilityStatus } from "./ModalVisibilityStatus";
 import { IPacketParseStatus } from "./IPacketParseStatus";
 import { IPacket } from "./IPacket";
@@ -105,7 +105,7 @@ export class UIState {
     public packetParseStatus: IPacketParseStatus | undefined;
 
     @ignore
-    public pendingBonusProtestEvent?: IBonusProtestEvent;
+    public pendingBonusProtestEvent?: IPendingBonusProtestEvent;
 
     @ignore
     public pendingNewGame?: IPendingNewGame;
@@ -734,6 +734,13 @@ export class UIState {
         this.dialogState.visibleDialog = ModalVisibilityStatus.BonusProtest;
     }
 
+    // Only needed when the protesting team can't be determined from the answer
+    public setPendingBonusProtestTeam(teamName: string): void {
+        if (this.pendingBonusProtestEvent != undefined) {
+            this.pendingBonusProtestEvent.protestingTeamName = teamName;
+        }
+    }
+
     public setPendingTossupProtest(teamName: string, questionIndex: number, position: number): void {
         this.pendingTossupProtestEvent = {
             position,
@@ -753,6 +760,11 @@ export class UIState {
             return;
         }
 
+        if (this.isSubmittedProtest(existingProtest)) {
+            this.showWithdrawProtestsDialog(cycle, [existingProtest], withdrawMessage);
+            return;
+        }
+
         this.dialogState.showYesNoCancelMessageDialog({
             title: "Remove protest",
             message: `Do you want to remove or edit the tossup protest for "${teamName}"?`,
@@ -764,10 +776,7 @@ export class UIState {
             onNo: () => {
                 this.setPendingTossupProtest(teamName, existingProtest.questionIndex, existingProtest.position);
 
-                if (this.pendingTossupProtestEvent != undefined) {
-                    this.pendingTossupProtestEvent.givenAnswer = existingProtest.givenAnswer ?? "";
-                    this.pendingTossupProtestEvent.reason = existingProtest.reason;
-                }
+                this.updatePendingProtest(getEditableFields(existingProtest));
             },
         });
     }
@@ -777,6 +786,11 @@ export class UIState {
             (protest) => protest.partIndex === partIndex
         );
         if (existingProtest == undefined) {
+            return;
+        }
+
+        if (this.isSubmittedProtest(existingProtest)) {
+            this.showWithdrawProtestsDialog(cycle, [existingProtest], withdrawMessage);
             return;
         }
 
@@ -791,10 +805,35 @@ export class UIState {
             onNo: () => {
                 this.setPendingBonusProtest(existingProtest.teamName, existingProtest.questionIndex, partIndex);
 
-                if (this.pendingBonusProtestEvent != undefined) {
-                    this.pendingBonusProtestEvent.givenAnswer = existingProtest.givenAnswer ?? "";
-                    this.pendingBonusProtestEvent.reason = existingProtest.reason;
-                }
+                this.updatePendingProtest(getEditableFields(existingProtest));
+                this.setPendingBonusProtestTeam(existingProtest.teamName);
+            },
+        });
+    }
+
+    /**
+     * If the host has the protest. Those can't be edited, only withdrawn.
+     */
+    public isSubmittedProtest(protest: ITossupProtestEvent | IBonusProtestEvent): boolean {
+        return this.customProtest != undefined && protest.protestId != undefined;
+    }
+
+    /**
+     * Asks the reader to confirm, then removes the protests once the host says that they're withdrawn.
+     * @param onWithdrawn Called after all of the protests are removed
+     */
+    public showWithdrawProtestsDialog(
+        cycle: Cycle,
+        protests: (ITossupProtestEvent | IBonusProtestEvent)[],
+        message: string,
+        onWithdrawn?: () => void
+    ): void {
+        this.dialogState.showOKCancelMessageDialog({
+            title: "Withdraw protest",
+            message,
+            okLabel: "Withdraw",
+            onOK: () => {
+                this.withdrawProtests(cycle, protests, onWithdrawn);
             },
         });
     }
@@ -1031,19 +1070,11 @@ export class UIState {
         );
     }
 
-    public updatePendingProtestGivenAnswer(givenAnswer: string): void {
-        if (this.pendingBonusProtestEvent != undefined) {
-            this.pendingBonusProtestEvent.givenAnswer = givenAnswer;
-        } else if (this.pendingTossupProtestEvent != undefined) {
-            this.pendingTossupProtestEvent.givenAnswer = givenAnswer;
-        }
-    }
-
-    public updatePendingProtestReason(reason: string): void {
-        if (this.pendingBonusProtestEvent != undefined) {
-            this.pendingBonusProtestEvent.reason = reason;
-        } else if (this.pendingTossupProtestEvent != undefined) {
-            this.pendingTossupProtestEvent.reason = reason;
+    public updatePendingProtest(change: PendingProtestChange): void {
+        const pendingProtest: ITossupProtestEvent | IBonusProtestEvent | undefined =
+            this.pendingBonusProtestEvent ?? this.pendingTossupProtestEvent;
+        if (pendingProtest != undefined) {
+            Object.assign(pendingProtest, change);
         }
     }
 
@@ -1069,4 +1100,69 @@ export class UIState {
 
         this.pendingSheet.sheetId = sheetId;
     }
+
+    /**
+     * Sends the protest, or its withdrawal, to the host.
+     */
+    public async sendToHost(action: ProtestAction): Promise<IStatus> {
+        if (this.customProtest == undefined) {
+            return { isError: true, status: "Protests aren't being collected anymore." };
+        }
+
+        try {
+            return await this.customProtest.onProtest(action);
+        } catch (e) {
+            return { isError: true, status: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    private async withdrawProtests(
+        cycle: Cycle,
+        protests: (ITossupProtestEvent | IBonusProtestEvent)[],
+        onWithdrawn: (() => void) | undefined
+    ): Promise<void> {
+        for (const protest of protests) {
+            if (protest.protestId == undefined) {
+                continue;
+            }
+
+            const status: IStatus = await this.sendToHost({ action: "withdraw", protestId: protest.protestId });
+            if (status.isError) {
+                this.dialogState.showOKMessageDialog({
+                    title: "Withdraw protest",
+                    message: `The protest was not withdrawn. ${status.status}`,
+                });
+                return;
+            }
+
+            if ("partIndex" in protest) {
+                cycle.removeBonusProtest(protest.partIndex);
+            } else {
+                cycle.removeTossupProtest(protest.teamName);
+            }
+        }
+
+        onWithdrawn?.();
+    }
+}
+
+export interface IPendingBonusProtestEvent extends IBonusProtestEvent {
+    // Set if the reader chose the protesting team. Otherwise, it's based on who the part was given to.
+    protestingTeamName?: string;
+}
+
+export type PendingProtestChange = Partial<IProtestDetails & Pick<IPendingBonusProtestEvent, "givenAnswer" | "reason">>;
+
+const withdrawMessage =
+    "This protest was already submitted. Deleting it will mark it as withdrawn, and this can't be undone. Only withdraw a protest if the protesting team has decided to drop it.";
+
+function getEditableFields(protest: ITossupProtestEvent | IBonusProtestEvent): PendingProtestChange {
+    return {
+        givenAnswer: protest.givenAnswer ?? "",
+        reason: protest.reason,
+        nature: protest.nature,
+        natureOther: protest.natureOther,
+        opposingResponse: protest.opposingResponse,
+        swing: protest.swing,
+    };
 }

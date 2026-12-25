@@ -11,7 +11,7 @@ import * as React from "react";
 import { observer } from "mobx-react-lite";
 import { ContextualMenu, ContextualMenuItemType, IContextualMenuItem } from "@fluentui/react/lib/ContextualMenu";
 
-import * as CustomProtestDialogController from "./dialogs/CustomProtestDialogController";
+import * as TossupQuestionController from "./TossupQuestionController";
 import * as PlayerUtils from "../state/PlayerUtils";
 import { Player } from "../state/TeamState";
 import { Cycle } from "../state/Cycle";
@@ -80,12 +80,8 @@ function getPlayerMenuItems(props: IBuzzMenuProps, theme: Theme | undefined, tea
             ) >= 0;
         const isProtestChecked: boolean =
             (isCorrectChecked || isWrongChecked) &&
-            CustomProtestDialogController.hasTossupProtest(
-                props.appState,
-                props.cycle,
-                props.tossupNumber - 1,
-                player.teamName
-            );
+            props.cycle.tossupProtests != undefined &&
+            props.cycle.tossupProtests.findIndex((protest) => protest.teamName === player.teamName) >= 0;
 
         const buzzMenuItemData: IBuzzMenuItemData = { props, player };
 
@@ -173,7 +169,7 @@ function onCorrectClicked(
     const { props, player } = { ...item.data };
 
     if (item.checked) {
-        props.cycle.removeCorrectBuzz();
+        TossupQuestionController.changeBuzz(props.appState, props.cycle, (cycle) => cycle.removeCorrectBuzz());
     } else if (item?.checked === false) {
         // Don't include a bonus index if there should be no bonus for this correct buzz
         // TODO: This is an example of logic that should be moved out of the view layer
@@ -189,16 +185,19 @@ function onCorrectClicked(
                 ? props.appState.activeGame.packet.bonuses[bonusIndex].parts.length
                 : 3;
 
-        props.cycle.addCorrectBuzz(
-            {
-                player,
-                position: item.data.props.wordIndex,
-                points: props.tossup.getPointsAtPosition(props.appState.activeGame.gameFormat, item.data.props.wordIndex),
-            },
-            props.tossupNumber - 1,
-            props.appState.activeGame.gameFormat,
-            bonusIndex,
-            partsCount
+        const marker: IBuzzMarker = {
+            player,
+            position: item.data.props.wordIndex,
+            points: props.tossup.getPointsAtPosition(props.appState.activeGame.gameFormat, item.data.props.wordIndex),
+        };
+        TossupQuestionController.changeBuzz(props.appState, props.cycle, (cycle) =>
+            cycle.addCorrectBuzz(
+                marker,
+                props.tossupNumber - 1,
+                props.appState.activeGame.gameFormat,
+                bonusIndex,
+                partsCount
+            )
         );
     }
 }
@@ -215,7 +214,9 @@ function onWrongClicked(
     const { props, player } = { ...item.data };
 
     if (item.checked) {
-        props.cycle.removeWrongBuzz(player, props.appState.activeGame.gameFormat);
+        TossupQuestionController.changeBuzz(props.appState, props.cycle, (cycle) =>
+            cycle.removeWrongBuzz(player, props.appState.activeGame.gameFormat)
+        );
     } else if (item.checked === false) {
         const marker: IBuzzMarker = {
             isLastWord: props.isLastWord,
@@ -240,7 +241,9 @@ function onWrongClicked(
             }
         }
 
-        props.cycle.addWrongBuzz(marker, props.tossupNumber - 1, props.appState.activeGame.gameFormat);
+        TossupQuestionController.changeBuzz(props.appState, props.cycle, (cycle) =>
+            cycle.addWrongBuzz(marker, props.tossupNumber - 1, props.appState.activeGame.gameFormat)
+        );
     }
 }
 
@@ -255,13 +258,11 @@ function onProtestClicked(
 
     const { props, player } = { ...item.data };
 
-    CustomProtestDialogController.openTossupProtest(
-        props.appState,
-        props.cycle,
-        player.teamName,
-        props.tossupNumber - 1,
-        props.wordIndex
-    );
+    if (item.checked) {
+        props.appState.uiState.showRemoveTossupProtestDialog(props.cycle, player.teamName);
+    } else if (item.checked === false) {
+        props.appState.uiState.setPendingTossupProtest(player.teamName, props.tossupNumber - 1, props.wordIndex);
+    }
 }
 
 function isBuzzMenuItemData(data: IBuzzMenuItemData | undefined): data is IBuzzMenuItemData {

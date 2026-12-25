@@ -9,7 +9,6 @@ import {
 } from "@fluentui/react";
 
 import * as BonusQuestionController from "./BonusQuestionController";
-import * as CustomProtestDialogController from "./dialogs/CustomProtestDialogController";
 import * as ReorderTeamsDialogController from "./dialogs/ReorderTeamsDialogController";
 import * as TossupQuestionController from "./TossupQuestionController";
 import { GameState } from "../state/GameState";
@@ -18,7 +17,8 @@ import { Cycle } from "../state/Cycle";
 import { Bonus, Tossup } from "../state/PacketState";
 import { Player } from "../state/TeamState";
 import { AppState } from "../state/AppState";
-import { IBonusProtestEvent, ITossupAnswerEvent, ITossupProtestEvent } from "../state/Events";
+import { IBonusProtestEvent, IProtestDetails, ITossupAnswerEvent, ITossupProtestEvent } from "../state/Events";
+import { protestNatures } from "../state/CustomProtest";
 import { useAppState } from "../contexts/StateContext";
 import { StatusDisplayType } from "../state/StatusDisplayType";
 import { ReaderFollower } from "../speech/ReaderFollower";
@@ -790,12 +790,9 @@ function getProtestSubMenuItems(appState: AppState, game: GameState, uiState: UI
                     buzz,
                 };
 
-                const tossupProtestExists: boolean = CustomProtestDialogController.hasTossupProtest(
-                    appState,
-                    cycle,
-                    tossupIndex,
-                    teamName
-                );
+                const tossupProtestExists: boolean =
+                    cycle.tossupProtests != undefined &&
+                    cycle.tossupProtests.findIndex((protest) => protest.teamName === teamName) >= 0;
 
                 const protestSubMenuItem: ICommandBarItemProps = {
                     key: `protest${teamName}_${name}`,
@@ -834,16 +831,12 @@ function getProtestSubMenuItems(appState: AppState, game: GameState, uiState: UI
         const bonusIndex: number = game.getBonusIndex(uiState.cycleIndex);
         if (bonusIndex !== -1) {
             const bonus: Bonus = game.packet.bonuses[bonusIndex];
+            const protestableParts: number[] = cycle.getProtestableBonusPartIndexes(bonus.parts.length);
             if (bonus && bonus.parts.length > 0) {
                 const bonusProtestSubMenuItems: ICommandBarItemProps[] = [];
                 for (let i = 0; i < bonus.parts.length; i++) {
                     // This is potentially quadratic, but bonus parts should be few in number
-                    const bonusProtestExists: boolean = CustomProtestDialogController.hasBonusProtest(
-                        appState,
-                        cycle,
-                        bonusIndex,
-                        i
-                    );
+                    const bonusProtestExists = !protestableParts.includes(i);
 
                     const protestBonusPartHandler = () => {
                         // Somehow a bonus disappeared or the bonus answer did when handled. It should never happen
@@ -853,13 +846,12 @@ function getProtestSubMenuItems(appState: AppState, game: GameState, uiState: UI
                             );
                         }
 
-                        CustomProtestDialogController.openBonusProtest(
-                            appState,
-                            cycle,
-                            cycle.bonusAnswer.receivingTeamName,
-                            bonusIndex,
-                            i
-                        );
+                        if (bonusProtestExists) {
+                            appState.uiState.showRemoveBonusProtestDialog(cycle, i);
+                            return;
+                        }
+
+                        uiState.setPendingBonusProtest(cycle.bonusAnswer.receivingTeamName, bonusIndex, i);
                     };
 
                     const bonusProtestItem: ICommandBarItemProps = {
@@ -994,6 +986,12 @@ function onProtestTossupClick(
 
     const teamName: string = item.data.buzz.marker.player.teamName;
 
+    // If this item is checked, then clear the protest
+    if (item.checked === true) {
+        uiState.showRemoveTossupProtestDialog(cycle, teamName);
+        return;
+    }
+
     const tossupIndex: number = game.getTossupIndex(uiState.cycleIndex);
     const tossup: Tossup | undefined = game.packet.tossups[tossupIndex];
     if (tossup == undefined) {
@@ -1001,13 +999,21 @@ function onProtestTossupClick(
         throw new Error(`Impossible to add tossup protest for tossup question ${tossupIndex}`);
     }
 
-    CustomProtestDialogController.openTossupProtest(
-        item.data.appState,
-        cycle,
-        teamName,
-        tossupIndex,
-        item.data.buzz.marker.position
-    );
+    uiState.setPendingTossupProtest(teamName, tossupIndex, item.data.buzz.marker.position);
+}
+
+// The optional fields, with one line for each of the ones that were filled in
+function getProtestDetailsText(protest: IProtestDetails): string {
+    const details: [string, string | undefined][] = [
+        ["Nature", protest.nature === "other" ? protest.natureOther : protest.nature && protestNatures[protest.nature]],
+        ["Opposing Team's Response", protest.opposingResponse],
+        ["Point Swing", protest.swing && `${protest.swing.min} to ${protest.swing.max}`],
+    ];
+
+    return details
+        .filter(([, value]) => value != undefined && value !== "")
+        .map(([label, value]) => `\n* **${label}**: ${value}`)
+        .join("");
 }
 
 function buildCopyTossupProtestInfoText(appState: AppState, cycle: Cycle, protest: ITossupProtestEvent): string {
@@ -1031,7 +1037,7 @@ function buildCopyTossupProtestInfoText(appState: AppState, cycle: Cycle, protes
             ? "Incorrect"
             : "Correct"
         }
-* **Justification**: ${protest.reason}`;
+* **Justification**: ${protest.reason}${getProtestDetailsText(protest)}`;
 }
 
 function buildCopyBonusProtestInfoText(appState: AppState, cycle: Cycle, protest: IBonusProtestEvent): string {
@@ -1050,7 +1056,7 @@ function buildCopyBonusProtestInfoText(appState: AppState, cycle: Cycle, protest
             ? "Incorrect"
             : "Correct"
         }
-* **Justification**: ${protest.reason}`;
+* **Justification**: ${protest.reason}${getProtestDetailsText(protest)}`;
 }
 
 function copyProtestInfo(uiState: UIState, protestInfo: string): void {

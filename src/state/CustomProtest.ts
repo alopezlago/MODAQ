@@ -3,20 +3,21 @@ import { IStatus } from "../IStatus";
 
 export interface ICustomProtest {
     /**
-     * Called when the reader submits the form. Resolve with isError: false only once the protest is safely stored.
-     * On isError: true, or a rejection, the form stays open with everything the reader typed and shows the status.
+     * Called when the reader submits or withdraws a protest. Resolve with isError: false only once the change is safely
+     * stored. On isError: true, or a rejection, nothing changes in the game, and the reader sees the status and can try
+     * again. The same action could be sent more than once, so use the protest's ID to ignore repeats.
      */
-    onSubmit: (protest: IProtest) => Promise<IStatus>;
-
-    /** Every protest the host already has for this game, including ones still waiting to be sent. */
-    submittedProtests: ISubmittedProtest[];
+    onProtest: (action: ProtestAction) => Promise<IStatus>;
 
     /** Extra read-only lines at the top of the form, e.g. Room, Reader, Round. */
     details?: { label: string; value: string }[];
-
-    /** Shown after a successful submit, e.g. what the teams should do next. */
-    submittedMessage?: string;
 }
+
+/**
+ * Protests can't be edited once they're submitted, only withdrawn. A protest is withdrawn when the reader deletes it, or
+ * when they undo the buzz that it's about.
+ */
+export type ProtestAction = { action: "submit"; protest: IProtest } | { action: "withdraw"; protestId: string };
 
 export type IProtest = ITossupProtest | IBonusProtest;
 
@@ -84,16 +85,13 @@ export interface IProtestSwing {
     max: number;
 }
 
-export type ProtestNature =
-    | "shouldHaveBeenAccepted" // was prompted or not accepted
-    | "shouldHaveBeenPrompted" // was not prompted
-    | "shouldNotHaveBeenAccepted" // the other team's answer was accepted
-    | "noSingleAnswer"
-    | "other";
+export type ProtestNature = keyof typeof protestNatures;
 
-/** The part of a protest MODAQ needs back: to list it, and to stop it being filed twice. */
-export type ISubmittedProtest = Pick<
-    IProtest,
-    "protestId" | "questionNumber" | "protestingTeamName" | "answeringTeamName" | "swing"
-> &
-    ({ type: "tossup" } | { type: "bonus"; partNumber: number });
+/** How each nature is described to the reader */
+export const protestNatures = {
+    shouldHaveBeenAccepted: "Answer should have been accepted, but was prompted or not accepted",
+    shouldHaveBeenPrompted: "Answer should have been prompted, but was not",
+    shouldNotHaveBeenAccepted: "Other team's answer was accepted, but should not have been",
+    noSingleAnswer: "Question has no single answer",
+    other: "Other",
+};

@@ -71,11 +71,7 @@ const ProtestIndicator = observer(function ProtestIndicator() {
                 <Icon iconName="Warning" styles={warningIconStyles} />
             </StackItem>
             <StackItem>
-                <Label>
-                    {appState.uiState.customProtest
-                        ? "Protests can affect the game"
-                        : "Protests can affect the game, resolve them before exporting"}
-                </Label>
+                <Label>Protests can affect the game, resolve them before exporting</Label>
             </StackItem>
         </Stack>
     ) : (

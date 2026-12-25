@@ -1,7 +1,6 @@
 import React from "react";
 import { observer } from "mobx-react-lite";
 
-import * as CustomProtestDialogController from "../dialogs/CustomProtestDialogController";
 import { useAppState } from "../../contexts/StateContext";
 import { AppState } from "../../state/AppState";
 import { Cycle } from "../../state/Cycle";
@@ -13,6 +12,11 @@ export const BonusProtestCycleItem = observer(function BonusProtestCycleItem(
 ): JSX.Element {
     const appState: AppState = useAppState();
     const deleteHandler = () => {
+        if (appState.uiState.isSubmittedProtest(props.protest)) {
+            appState.uiState.showRemoveBonusProtestDialog(props.cycle, props.protest.partIndex);
+            return;
+        }
+
         props.cycle.removeBonusProtest(props.protest.partIndex);
     };
 
@@ -20,13 +24,7 @@ export const BonusProtestCycleItem = observer(function BonusProtestCycleItem(
         props.protest.partIndex + 1
     }  (answer given: "${props.protest.givenAnswer}")`;
 
-    // Protests that were submitted to the host can't be removed
-    const isSubmitted: boolean = CustomProtestDialogController.isBonusProtestSubmitted(
-        appState,
-        props.protest.questionIndex,
-        props.protest.partIndex
-    );
-    return <CycleItem text={text} onDelete={isSubmitted ? undefined : deleteHandler} />;
+    return <CycleItem text={text} onDelete={deleteHandler} />;
 });
 
 export interface IBonusProtestCycleItemProps {

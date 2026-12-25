@@ -1,5 +1,6 @@
 import React from "react";
-import * as CustomProtestDialogController from "./dialogs/CustomProtestDialogController";
+import { toJS } from "mobx";
+
 import { AppState } from "../state/AppState";
 import { Cycle } from "../state/Cycle";
 import { IBuzzPointPlacement } from "../state/IBuzzPointPlacement";
@@ -10,7 +11,7 @@ import { ITossupWord, Tossup } from "../state/PacketState";
 import { IGameFormat } from "../state/IGameFormat";
 import { Player } from "../state/TeamState";
 import { IBuzzMarker } from "../state/IBuzzMarker";
-import { ITossupAnswerEvent } from "../state/Events";
+import { IBonusProtestEvent, ITossupAnswerEvent, ITossupProtestEvent } from "../state/Events";
 import * as PlayerUtils from "../state/PlayerUtils";
 import { logReadAlong } from "../speech/ReadAlongLog";
 
@@ -450,6 +451,65 @@ export function getPlayerPadBuzzPosition(appState: AppState): number {
     return uiState.selectedWordIndex >= 0 ? uiState.selectedWordIndex : lastBuzzableIndex;
 }
 
+/**
+ * Adds or removes a buzz. If that would remove a buzz with a protest that was submitted to the host, then the reader has
+ * to agree to withdraw the protest first.
+ */
+export function changeBuzz(appState: AppState, cycle: Cycle, change: (cycle: Cycle) => void): void {
+    const uiState: UIState = appState.uiState;
+    const submittedTossupProtests: ITossupProtestEvent[] = (cycle.tossupProtests ?? []).filter((protest) =>
+        uiState.isSubmittedProtest(protest)
+    );
+    const submittedBonusProtests: IBonusProtestEvent[] = (cycle.bonusProtests ?? []).filter((protest) =>
+        uiState.isSubmittedProtest(protest)
+    );
+    if (submittedTossupProtests.length === 0 && submittedBonusProtests.length === 0) {
+        change(cycle);
+        return;
+    }
+
+    // Adding a buzz can remove other ones, so try it on a copy to see which ones are left
+    const changedCycle: Cycle = new Cycle(JSON.parse(JSON.stringify(toJS(cycle))));
+    change(changedCycle);
+
+    const protests: (ITossupProtestEvent | IBonusProtestEvent)[] = [
+        ...submittedTossupProtests.filter((protest) => !hasSameBuzz(cycle, changedCycle, protest)),
+        // Bonuses belong to the team with the correct buzz
+        ...submittedBonusProtests.filter(
+            () => cycle.correctBuzz?.marker.player.teamName !== changedCycle.correctBuzz?.marker.player.teamName
+        ),
+    ];
+    if (protests.length === 0) {
+        change(cycle);
+        return;
+    }
+
+    uiState.showWithdrawProtestsDialog(
+        cycle,
+        protests,
+        "This buzz has a protest that was already submitted. Changing the buzz will mark the protest as withdrawn, and this can't be undone.",
+        () => change(cycle)
+    );
+}
+
+function getProtestedBuzz(cycle: Cycle, protest: ITossupProtestEvent): ITossupAnswerEvent | undefined {
+    return cycle.orderedBuzzes.find(
+        (buzz) => buzz.tossupIndex === protest.questionIndex && buzz.marker.player.teamName === protest.teamName
+    );
+}
+
+function hasSameBuzz(cycle: Cycle, changedCycle: Cycle, protest: ITossupProtestEvent): boolean {
+    const buzz: ITossupAnswerEvent | undefined = getProtestedBuzz(cycle, protest);
+    const changedBuzz: ITossupAnswerEvent | undefined = getProtestedBuzz(changedCycle, protest);
+    return (
+        buzz == undefined ||
+        (changedBuzz != undefined &&
+            buzz.marker.position === changedBuzz.marker.position &&
+            buzz.marker.player.name === changedBuzz.marker.player.name &&
+            (buzz === cycle.correctBuzz) === (changedBuzz === changedCycle.correctBuzz))
+    );
+}
+
 // Adds the player's correct or wrong buzz at the word, or removes it if the player already has that kind of buzz
 // on this tossup. Returns whether the buzz could be recorded.
 function toggleTossupBuzz(appState: AppState, player: Player, wordIndex: number, isCorrect: boolean): boolean {
@@ -466,7 +526,7 @@ function toggleTossupBuzz(appState: AppState, player: Player, wordIndex: number,
     const buzzState: IPlayerBuzzState = getPlayerBuzzState(appState, player);
     if (isCorrect) {
         if (buzzState.isCorrect) {
-            cycle.removeCorrectBuzz();
+            changeBuzz(appState, cycle, (c) => c.removeCorrectBuzz());
         } else {
             // Don't include a bonus index if there should be no bonus for this correct buzz
             const bonusIndex: number | undefined =
@@ -480,21 +540,18 @@ function toggleTossupBuzz(appState: AppState, player: Player, wordIndex: number,
                     ? appState.activeGame.packet.bonuses[bonusIndex].parts.length
                     : 3;
 
-            cycle.addCorrectBuzz(
-                {
-                    player,
-                    position: wordIndex,
-                    points: tossup.getPointsAtPosition(gameFormat, wordIndex),
-                },
-                tossupIndex,
-                gameFormat,
-                bonusIndex,
-                partsCount
+            const marker: IBuzzMarker = {
+                player,
+                position: wordIndex,
+                points: tossup.getPointsAtPosition(gameFormat, wordIndex),
+            };
+            changeBuzz(appState, cycle, (c) =>
+                c.addCorrectBuzz(marker, tossupIndex, gameFormat, bonusIndex, partsCount)
             );
         }
     } else {
         if (buzzState.isWrong) {
-            cycle.removeWrongBuzz(player, gameFormat);
+            changeBuzz(appState, cycle, (c) => c.removeWrongBuzz(player, gameFormat));
         } else {
             const words: ITossupWord[] = tossup.getWords(gameFormat);
             const lastBuzzableIndex: number = words.filter((word) => word.canBuzzOn).length - 1;
@@ -517,7 +574,7 @@ function toggleTossupBuzz(appState: AppState, player: Player, wordIndex: number,
                 }
             }
 
-            cycle.addWrongBuzz(marker, tossupIndex, gameFormat);
+            changeBuzz(appState, cycle, (c) => c.addWrongBuzz(marker, tossupIndex, gameFormat));
         }
     }
 
@@ -559,7 +616,9 @@ export function getPlayerBuzzState(appState: AppState, player: Player): IPlayerB
         isWrong: wrongBuzz != undefined,
         buzzPosition: (correctBuzz ?? wrongBuzz)?.marker.position ?? -1,
         buzzPoints: (correctBuzz ?? wrongBuzz)?.marker.points ?? 0,
-        hasProtest: CustomProtestDialogController.hasTossupProtest(appState, cycle, tossupIndex, player.teamName),
+        hasProtest:
+            cycle.tossupProtests != undefined &&
+            cycle.tossupProtests.some((protest) => protest.teamName === player.teamName),
     };
 }
 
@@ -581,13 +640,15 @@ export function togglePlayerPadProtest(appState: AppState, playerIndex: number):
     }
 
     cancelBuzzPointPlacement(appState);
-    CustomProtestDialogController.openTossupProtest(
-        appState,
-        cycle,
-        player.teamName,
-        appState.activeGame.getTossupIndex(uiState.cycleIndex),
-        buzzState.buzzPosition
-    );
+    if (buzzState.hasProtest) {
+        uiState.showRemoveTossupProtestDialog(cycle, player.teamName);
+    } else {
+        uiState.setPendingTossupProtest(
+            player.teamName,
+            appState.activeGame.getTossupIndex(uiState.cycleIndex),
+            buzzState.buzzPosition
+        );
+    }
 }
 
 export function throwOutTossup(appState: AppState, cycle: Cycle, tossupNumber: number): void {

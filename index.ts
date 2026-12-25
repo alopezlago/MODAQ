@@ -9,7 +9,7 @@ import {
     ICustomProtest as customProtest,
     IProtest as protest,
     IProtestSwing as protestSwing,
-    ISubmittedProtest as submittedProtest,
+    ProtestAction as protestAction,
     ProtestNature as protestNature,
 } from "./src/state/CustomProtest";
 import { IHostSettings as hostSettings } from "./src/state/IHostSettings";
@@ -33,7 +33,7 @@ export type IProtest = protest;
 
 export type IProtestSwing = protestSwing;
 
-export type ISubmittedProtest = submittedProtest;
+export type ProtestAction = protestAction;
 
 export type ProtestNature = protestNature;
 

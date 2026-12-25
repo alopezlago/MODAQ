@@ -18,12 +18,13 @@ export const MessageDialog = observer(function MessageDialog(): JSX.Element {
         return <></>;
     }
 
+    // Hide this dialog first, since the handler could show another message
     const okHandler = () => {
+        hideDialog(appState);
+
         if (messageDialog.onOK !== undefined) {
             messageDialog.onOK();
         }
-
-        hideDialog(appState);
     };
 
     const noButton: JSX.Element | undefined =
@@ -31,11 +32,11 @@ export const MessageDialog = observer(function MessageDialog(): JSX.Element {
             <DefaultButton
                 text={messageDialog.noLabel ?? "No"}
                 onClick={() => {
+                    hideDialog(appState);
+
                     if (messageDialog.onNo !== undefined) {
                         messageDialog.onNo();
                     }
-
-                    hideDialog(appState);
                 }}
             />
         ) : undefined;
