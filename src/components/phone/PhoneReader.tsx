@@ -33,6 +33,7 @@ import { IBox, IMenuPlacement, nearestBox, placeMenu } from "./PhoneMenuPlacemen
 import { signed } from "./PhoneScores";
 import { PhoneSheet } from "./PhoneSheet";
 import { useAutoScroll } from "./useAutoScroll";
+import { IPages, pageMargin, usePages } from "./usePages";
 
 // A tap that lands just as the screen changes was meant for what was there before
 const settleInMs = 300;
@@ -42,6 +43,9 @@ const holdInMs = 130;
 
 // The next in the queue is asked right after a wrong answer, on the same word
 const nextInQueueInMs = 5000;
+
+// A finger that moves this far, quickly, turns the page
+const swipeInPixels = 40;
 
 const largestText = 24;
 const smallestText = 18;
@@ -453,7 +457,8 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
     const windowKey: string = useWindowKey();
     const [folds, setFolds] = React.useState(false);
     const [overflows, setOverflows] = React.useState(false);
-    const isScrolled: boolean = reading.autoScroll && !onBonus;
+    const isScrolled: boolean = reading.layout === "scroll" && !onBonus;
+    const isPaged: boolean = reading.layout === "pages";
 
     // As large as fits, once per question: the text never changes size or moves while it's being read. A bonus too long
     // for that is read at a comfortable size and scrolls, each part folding once it's ruled on.
@@ -464,6 +469,8 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
             return;
         }
 
+        // The page covers what isn't on it, which isn't part of the question's height
+        scroller.classList.add("measuring");
         // The spacing the reader chose comes on top, so that more of it doesn't mean smaller letters
         text.style.lineHeight = String(PhoneView.usualLineSpacing / 100);
         let size: number = largestText;
@@ -471,18 +478,55 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
             text.style.fontSize = `${size}px`;
             return scroller.scrollHeight <= scroller.clientHeight;
         };
-        while (!fits() && size > smallestText && !isScrolled) {
+        while (!fits() && size > smallestText && !isScrolled && !(isPaged && !onBonus)) {
             size -= 0.5;
         }
 
         const isLongBonus: boolean = onBonus && scroller.scrollHeight > scroller.clientHeight;
         text.style.fontSize = `${(isLongBonus ? longBonusText : size) + sizeChange}px`;
         text.style.lineHeight = String(reading.lineSpacing / 100);
-        setFolds(onBonus && scroller.scrollHeight > scroller.clientHeight + 1);
+        // On a page, what's been read stays where it was
+        setFolds(onBonus && !isPaged && scroller.scrollHeight > scroller.clientHeight + 1);
         setOverflows(scroller.scrollHeight > scroller.clientHeight + 4);
+        scroller.classList.remove("measuring");
         scroller.scrollTop = 0;
         // Only these: not every render, or the question would resize as its marks and prompts come and go
-    }, [questionKey, sizeChange, reading.lineSpacing, isScrolled, windowKey, uiState.fontFamily]);
+    }, [questionKey, sizeChange, reading.lineSpacing, isScrolled, isPaged, windowKey, uiState.fontFamily]);
+
+    const pages: IPages = usePages({
+        scrollRef,
+        textRef,
+        isOn: isPaged,
+        // A repeated bonus part would be a second set of buttons
+        repeats: reading.repeatLine && !onBonus,
+        questionKey,
+        isHeld: isOpen,
+        // The bar grows to say who buzzed: the text stays put while the word is found
+        isFrozen: waiting != undefined,
+    });
+    const isLastPage: boolean = pages.page >= pages.count - 1;
+    React.useLayoutEffect(() => {
+        armedAt.current = Date.now() + settleInMs;
+    }, [pages.page]);
+
+    // The reader's voice turns the page, on the first word of the next
+    const livePosition: number = uiState.trackReaderWithMicrophone ? uiState.readerFollowerLivePosition : -1;
+    React.useEffect(() => {
+        if (pages.count < 2 || isOpen || onBonus || livePosition < 0 || waiting != undefined) {
+            return;
+        }
+
+        const next: HTMLElement | null | undefined = textRef.current?.querySelector<HTMLElement>(
+            `[data-mark="${livePosition + 1}"]`
+        );
+        const after: HTMLElement[] = Array.from(textRef.current?.querySelectorAll<HTMLElement>("[data-mark]") ?? []);
+        // Only on, never back: the reader may have turned ahead
+        const lastShown: number = after.reduce((most, word, index) => (pages.isShown(word) ? index : most), -1);
+        if (next != undefined && livePosition + 1 > lastShown) {
+            pages.show(next);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [livePosition]);
 
     const canScroll: boolean = isScrolled && overflows && isLive && !isOpen && waiting == undefined;
     const autoScroll = useAutoScroll({
@@ -491,7 +535,7 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
         isBlocked: !canScroll || sheet || answerOpen,
         questionKey,
         pace: reading.pace,
-        livePosition: uiState.trackReaderWithMicrophone ? uiState.readerFollowerLivePosition : -1,
+        livePosition,
         heard,
     });
 
@@ -508,6 +552,18 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
     React.useEffect(() => {
         const index: number | undefined = scrollAfter.current;
         scrollAfter.current = undefined;
+        if (index != undefined && pages.count > 1) {
+            // On to the page with the next part, if it isn't this one
+            const next: HTMLElement | null | undefined = textRef.current?.querySelector<HTMLElement>(
+                `[data-part="${index + 1}"]`
+            );
+            if (next != undefined) {
+                pages.show(next);
+            }
+
+            return;
+        }
+
         if (index == undefined || !folds) {
             return;
         }
@@ -560,6 +616,12 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
         }
 
         // A word the reader can't see (the microphone found it, or it was undone) comes into view
+        if (pages.count > 1 && isFresh && !pages.isShown(word)) {
+            measuredKey.current = "";
+            pages.show(word);
+            return;
+        }
+
         if (word.offsetTop < scroller.scrollTop || word.offsetTop + word.offsetHeight > scroller.scrollTop + scroller.clientHeight) {
             scroller.scrollTop = word.offsetTop - scroller.clientHeight / 2;
         }
@@ -617,7 +679,9 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
 
     // ---- Finding the word under a finger ----------------------------------------------------------------------------
     const [aim, setAim] = React.useState(-1);
-    const press: React.MutableRefObject<{ index: number } | undefined> = React.useRef(undefined);
+    const press: React.MutableRefObject<
+        { index: number; x: number; y: number; isHeld: boolean } | undefined
+    > = React.useRef(undefined);
     const hold: React.MutableRefObject<number | undefined> = React.useRef(undefined);
     const pressedAt: React.MutableRefObject<number> = React.useRef(0);
     const wordNear = (x: number, y: number): number => {
@@ -637,7 +701,9 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
             return Number(guide.getAttribute("data-guide"));
         }
 
-        const elements: HTMLElement[] = Array.from(scroller.querySelectorAll<HTMLElement>("[data-mark]"));
+        const elements: HTMLElement[] = Array.from(scroller.querySelectorAll<HTMLElement>("[data-mark]")).filter(
+            (element) => pages.isShown(element)
+        );
         const boxes: IBox[] = elements.map((element) => element.getBoundingClientRect());
         const nearest: number = nearestBox(boxes, x, y);
         return nearest < 0 ? -1 : Number(elements[nearest].getAttribute("data-mark"));
@@ -649,7 +715,16 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
     };
     React.useEffect(() => () => window.clearTimeout(hold.current), []);
     const onPointerDown = (event: React.PointerEvent): void => {
-        if (onBonus || sheet || event.button > 0) {
+        if (sheet || event.button > 0) {
+            return;
+        }
+
+        if (onBonus) {
+            // Only a swipe, and not one that starts on a button
+            if (pages.count > 1 && (event.target as Element).closest("button") == null) {
+                press.current = { index: -1, x: event.clientX, y: event.clientY, isHeld: false };
+            }
+
             return;
         }
 
@@ -660,10 +735,11 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
             return;
         }
 
-        press.current = { index };
+        press.current = { index, x: event.clientX, y: event.clientY, isHeld: false };
         window.clearTimeout(hold.current);
         hold.current = window.setTimeout(() => {
             if (press.current != undefined) {
+                press.current.isHeld = true;
                 setAim(press.current.index);
             }
         }, holdInMs);
@@ -673,20 +749,41 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
             return;
         }
 
+        // Until it has been held, a finger that moves on a page is a swipe
+        const isMoving: boolean =
+            Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) > swipeInPixels / 4;
+        if (pages.count > 1 && !press.current.isHeld && (isMoving || isOpen)) {
+            window.clearTimeout(hold.current);
+            return;
+        }
+
         const index: number = wordNear(event.clientX, event.clientY);
         if (index !== press.current.index) {
             press.current.index = index;
             setAim(index);
         }
     };
-    const onPointerUp = (): void => {
-        const index: number | undefined = press.current?.index;
-        if (index == undefined) {
+    const onPointerUp = (event: React.PointerEvent): void => {
+        const from = press.current;
+        if (from == undefined) {
             return;
         }
 
+        const index: number = from.index;
         endPress();
         pressedAt.current = Date.now();
+        const across: number = event.clientX - from.x;
+        const down: number = event.clientY - from.y;
+        if (pages.count > 1 && !from.isHeld && Math.hypot(across, down) > swipeInPixels / 4) {
+            // Left or up for the next page, as if pushing this one away. Never a buzz.
+            const by: number = Math.abs(across) >= Math.abs(down) ? across : down;
+            if (reading.swipe && !isOpen && Math.abs(by) >= swipeInPixels) {
+                pages.turn(by < 0 ? 1 : -1);
+            }
+
+            return;
+        }
+
         if (index >= 0) {
             tapWord(index);
         }
@@ -768,6 +865,8 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
           // The ruling is already what the line above says
           (steps[steps.length - 1]?.label.replace(" correct, ", " ") === status ? undefined : steps[steps.length - 1]?.label) ??
           (isNew ? "Tap a word when someone buzzes. Tap the score for the rest." : undefined);
+    // Turning the page is what comes next while there's more of the question to read
+    const isTurning: boolean = pages.count > 1 && !isLastPage && (onBonus ? !isBonusOver : isLive && !isDead);
     const canUndo: boolean = steps.length > 0 || (history?.depth ?? 0) > 0;
 
     const head: JSX.Element = (
@@ -879,7 +978,8 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
             {head}
             <div
                 ref={scrollRef}
-                className={isOpen ? "mq-ph-scroll held" : "mq-ph-scroll"}
+                data-page={pages.count > 1 ? `${pages.page + 1}/${pages.count}` : undefined}
+                className={`mq-ph-scroll${isOpen ? " held" : ""}${pages.count > 1 ? " paged" : ""}`}
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
@@ -889,6 +989,18 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
                 <div ref={textRef} className="mq-ph-text mq-ph-q">
                     {cycle != undefined ? question : undefined}
                 </div>
+                {pages.bounds != undefined && (
+                    // Over the lines of the other pages that would show at the edges
+                    <>
+                        {pages.page > 0 && (
+                            <div
+                                className="mq-ph-mask"
+                                style={{ top: pages.bounds.top - 2 * pageMargin, height: 2 * pageMargin }}
+                            />
+                        )}
+                        <div className="mq-ph-mask" style={{ top: pages.bounds.bottom, height: "110%" }} />
+                    </>
+                )}
             </div>
             {!onBonus && cycle != undefined && (
                 <>
@@ -943,15 +1055,29 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
                         </button>
                     )
                 )}
+                {pages.count > 1 && pages.page > 0 && !isOpen && (
+                    <button className="mq-ph-go back" aria-label="Previous page" onClick={sure(() => pages.turn(-1))}>
+                        <svg width="12" height="20" viewBox="0 0 12 20" aria-hidden="true">
+                            <path d="M10 2L2 10l8 8" fill="none" stroke="currentColor" strokeWidth="3" />
+                        </svg>
+                    </button>
+                )}
                 {canScroll && (
                     <button className="mq-ph-go" aria-pressed={autoScroll.isRunning} onClick={autoScroll.toggle}>
                         {autoScroll.isRunning ? "Stop" : "Start"}
                     </button>
                 )}
                 <button
+                    // With someone waiting for a word, there's only back from the last page
+                    hidden={waiting != undefined && !isOpen && pages.count > 1 && isLastPage}
                     className={`mq-ph-next${isBonusOver || isDead || cycle?.correctBuzz != undefined && !onBonus ? " up" : ""}`}
                     disabled={isOpen}
                     onClick={sure(() => {
+                        if (isTurning) {
+                            pages.turn(1);
+                            return;
+                        }
+
                         if (isLast) {
                             if (hostSave != undefined) {
                                 hostSave.onSave();
@@ -965,7 +1091,12 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
                         move(() => CycleChooserController.next(appState));
                     })}
                 >
-                    {nextLabel}
+                    {isTurning ? "Next page" : nextLabel}
+                    {isTurning && (
+                        <small>
+                            {pages.page + 1} of {pages.count}
+                        </small>
+                    )}
                 </button>
             </div>
             {isOpen && tossup != undefined && (

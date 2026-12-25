@@ -2,6 +2,7 @@ import { expect } from "chai";
 
 import { cleanReadingOptions } from "src/state/PhoneView";
 import { advance } from "src/components/phone/useAutoScroll";
+import { ILine, paginate, toLines } from "src/components/phone/usePages";
 import { IRoomMember } from "src/demo/klaxonClient";
 import { IRollCall, lineupKey, normName, rollCall, splitNames, startingTeams } from "src/demo/rollCall";
 
@@ -61,18 +62,50 @@ describe("RollCallTests", () => {
 
 describe("PhoneReadingOptionsTests", () => {
     it("Bad or missing settings are the usual ones", () => {
-        const usual = { lineSpacing: 138, autoScroll: false, pace: 170 };
+        const usual = { lineSpacing: 138, layout: "fit", pace: 170, repeatLine: false, swipe: true };
         expect(cleanReadingOptions({})).to.deep.equal(usual);
         expect(cleanReadingOptions(null)).to.deep.equal(usual);
         expect(cleanReadingOptions({ lineSpacing: 9999, pace: 1, autoScroll: true })).to.deep.equal({
+            // As it was kept before there were pages
+            layout: "scroll",
             lineSpacing: 218,
-            autoScroll: true,
             pace: 90,
+            repeatLine: false,
+            swipe: true,
         });
     });
     it("Scrolling keeps the pace, or the reader's voice", () => {
         expect(advance(10, 60000, 170, -1, 500)).to.equal(180);
         expect(advance(10, 60000, 170, 42, 500)).to.equal(42);
         expect(advance(490, 60000, 170, -1, 500)).to.equal(500);
+    });
+});
+
+describe("PhonePagesTests", () => {
+    const lines: ILine[] = Array.from({ length: 10 }, (_, i) => ({ top: i * 30, bottom: i * 30 + 26 }));
+    it("Boxes on one line are one line", () => {
+        expect(
+            toLines([
+                { top: 34, bottom: 56 },
+                { top: 0, bottom: 28 },
+                { top: 4, bottom: 24 },
+                { top: 27, bottom: 55 },
+            ])
+        ).to.deep.equal([
+            { top: 0, bottom: 28 },
+            { top: 27, bottom: 56 },
+        ]);
+    });
+    it("Pages hold whole lines, and every line is on one", () => {
+        const pages: ILine[] = paginate(lines, 120, false);
+        expect(pages.map((p) => lines.filter((l) => l.top >= p.top && l.bottom <= p.bottom).length)).to.deep.equal([4, 4, 2]);
+    });
+    it("A page can start with the last line of the one before", () => {
+        const pages: ILine[] = paginate(lines, 120, true);
+        expect(pages.map((p) => lines.findIndex((l) => l.top >= p.top))).to.deep.equal([0, 3, 6]);
+    });
+    it("A block taller than the page still moves on", () => {
+        expect(paginate([{ top: 0, bottom: 500 }, { top: 510, bottom: 530 }], 120, true).length).to.equal(2);
+        expect(paginate([], 120, true)).to.deep.equal([]);
     });
 });

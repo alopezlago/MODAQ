@@ -15,6 +15,9 @@ export interface IPhoneHost {
     hideScore?: boolean;
 
     onOpen: () => void;
+
+    /** The way out: the host's own pages, which the phone view hides the links to */
+    links?: { label: string; href: string }[];
 }
 
 export const PhoneHostContext: React.Context<IPhoneHost | undefined> = React.createContext<IPhoneHost | undefined>(

@@ -13,7 +13,7 @@ const readingKey = "modaq-phone-reading";
 export const smallScreenQuery = "(max-width: 600px), (max-height: 480px) and (pointer: coarse)";
 
 export const smallestSizeChange = -4;
-export const largestSizeChange = 6;
+export const largestSizeChange = 12;
 
 // The question's line height, in hundredths
 export const usualLineSpacing = 138;
@@ -27,13 +27,26 @@ export const slowestPace = 90;
 export const fastestPace = 300;
 export const paceStep = 10;
 
+/**
+ * What to do with a question that's long for the screen: make the letters smaller until it fits, or keep them large and
+ * scroll it or turn pages
+ */
+export type ReadingLayout = "fit" | "scroll" | "pages";
+
 /** How the question is laid out and moves, as the reader set it on this device */
 export interface IReadingOptions {
     lineSpacing: number;
 
-    /** Tossups are set large, and Start moves them along at `pace` (or with the reader's voice, if it's followed) */
-    autoScroll: boolean;
+    layout: ReadingLayout;
+
+    /** Scrolling: Start moves a tossup along at this pace (or with the reader's voice, if it's followed) */
     pace: number;
+
+    /** Pages: a page starts with the last line of the one before */
+    repeatLine: boolean;
+
+    /** Pages: a swipe turns them, as well as the button */
+    swipe: boolean;
 }
 
 export function loadReadingOptions(): IReadingOptions {
@@ -48,13 +61,23 @@ export function saveReadingOptions(options: IReadingOptions): void {
     write(readingKey, JSON.stringify(options));
 }
 
-export function cleanReadingOptions(options: Partial<IReadingOptions> | null): IReadingOptions {
+export function cleanReadingOptions(
+    // autoScroll is how "scroll" was kept before there were pages
+    options: (Partial<IReadingOptions> & { autoScroll?: boolean }) | null
+): IReadingOptions {
     const within = (value: unknown, least: number, most: number, usual: number): number =>
         typeof value === "number" && Number.isFinite(value) ? Math.max(least, Math.min(most, Math.round(value))) : usual;
     return {
         lineSpacing: within(options?.lineSpacing, smallestLineSpacing, largestLineSpacing, usualLineSpacing),
-        autoScroll: options?.autoScroll === true,
+        layout:
+            options?.layout === "fit" || options?.layout === "scroll" || options?.layout === "pages"
+                ? options.layout
+                : options?.autoScroll === true
+                ? "scroll"
+                : "fit",
         pace: within(options?.pace, slowestPace, fastestPace, usualPace),
+        repeatLine: options?.repeatLine === true,
+        swipe: options?.swipe !== false,
     };
 }
 

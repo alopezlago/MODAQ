@@ -219,7 +219,7 @@ test.describe("Phone view", () => {
         await press(page, "Score and game menu");
         await phone.getByRole("button", { name: "Lines further apart" }).click();
         expect(await height()).toBeGreaterThan(before);
-        await phone.getByRole("switch", { name: "Auto-scroll tossups" }).click();
+        await phone.getByRole("radio", { name: "Scroll" }).click();
         await phone.getByRole("button", { name: "Close the game menu" }).click({ position: { x: 100, y: 10 } });
         await press(page, "Start");
         const top = async (): Promise<number> => page.locator(".mq-ph-scroll").evaluate((element) => element.scrollTop);
@@ -231,6 +231,80 @@ test.describe("Phone view", () => {
         const held = await top();
         await page.waitForTimeout(500);
         expect(await top()).toBe(held);
+    });
+
+    test("A long tossup a page at a time", async ({ page }) => {
+        const phone = await startOnPhone(page, { width: 390, height: 480 });
+        await press(page, "Score and game menu");
+        await phone.getByRole("radio", { name: "Pages" }).click();
+        await phone.getByRole("button", { name: "Close the game menu" }).click({ position: { x: 100, y: 10 } });
+        const status = phone.getByRole("status");
+        const scroller = page.locator(".mq-ph-scroll");
+        await expect(scroller).toHaveAttribute("data-page", /^1\//);
+        // Every word is on a page, whole, and a tap finds it there
+        const shown = async (): Promise<number[]> =>
+            page.evaluate(() => {
+                const view = document.querySelector(".mq-ph-scroll")!.getBoundingClientRect();
+                const masks = Array.from(document.querySelectorAll(".mq-ph-mask")).map((m) => m.getBoundingClientRect());
+                return Array.from(document.querySelectorAll("[data-mark]"))
+                    .filter((w) => {
+                        const r = w.getBoundingClientRect();
+                        const middle = (r.top + r.bottom) / 2;
+                        return (
+                            middle > view.top && middle < view.bottom && !masks.some((m) => middle > m.top && middle < m.bottom)
+                        );
+                    })
+                    .map((w) => Number(w.getAttribute("data-mark")));
+            });
+        const first = await shown();
+        await press(page, "Next page");
+        await expect(scroller).toHaveAttribute("data-page", /^2\//);
+        const second = await shown();
+        expect(second[0]).toBe(first[first.length - 1] + 1);
+        await word(page, second[1]).click();
+        await expectMenuClearOfWord(page, second[1]);
+        await press(page, "Cancel");
+        // A swipe turns the page, and is never a buzz
+        const swipe = async (from: number, to: number): Promise<void> => {
+            await page.waitForTimeout(350);
+            await page.mouse.move(from, 150);
+            await page.mouse.down();
+            await page.mouse.move(to, 152, { steps: 3 });
+            await page.mouse.up();
+        };
+        await swipe(80, 300);
+        await expect(scroller).toHaveAttribute("data-page", /^1\//);
+        await expect(page.locator(".mq-ph-menu")).toHaveCount(0);
+        await swipe(300, 80);
+        await expect(scroller).toHaveAttribute("data-page", /^2\//);
+        for (let i = 0; i < 8 && (await phone.getByRole("button", { name: "Next page" }).count()) > 0; i++) {
+            await press(page, "Next page");
+        }
+        await expect(phone.getByRole("button", { name: "Next tossup" })).toBeVisible();
+        const words = await page.locator("[data-mark]").count();
+        expect(await shown()).toContain(words - 1);
+        // The bonus too: ruling on a part brings up the next
+        await word(page, words - 1).click();
+        await press(page, `${PLAYER_ALICE} correct`);
+        await expect(scroller).toHaveAttribute("data-page", /^1\//);
+        for (const part of [1, 2, 3]) {
+            const correct = phone.getByRole("button", { name: `Part ${part} correct` });
+            for (let i = 0; i < 6; i++) {
+                // Not under the edge of the page
+                const isOnPage = await correct.evaluate((element) => {
+                    const box = element.getBoundingClientRect();
+                    return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+                });
+                if (isOnPage) {
+                    break;
+                }
+                await press(page, "Next page");
+            }
+            await page.waitForTimeout(350);
+            await correct.click();
+        }
+        await expect(status).toContainText("Bonus: 30 of 30");
+        await expect(phone.getByRole("button", { name: "Next tossup" })).toBeVisible();
     });
 
     test("Holding and sliding picks the word under the finger", async ({ page }) => {

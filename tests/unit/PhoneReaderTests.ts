@@ -184,6 +184,6 @@ describe("PhoneReaderTests", () => {
     it("Points as said on a ruling", () => {
         expect([15, -5, 0].map(signed)).to.deep.equal(["+15", "−5", "0"]);
         expect(clampSizeChange(NaN)).to.equal(0);
-        expect(clampSizeChange(40)).to.equal(6);
+        expect(clampSizeChange(40)).to.equal(12);
     });
 });

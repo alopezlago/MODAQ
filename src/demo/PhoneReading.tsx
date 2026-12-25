@@ -2,7 +2,7 @@ import * as React from "react";
 import * as ReactDOM from "react-dom";
 
 import { IPhoneHost } from "../contexts/PhoneHostContext";
-import { IPublicRoomState, KlaxonClient, moderatorLink } from "./klaxonClient";
+import { IPublicRoomState, KlaxonApi, KlaxonClient, moderatorLink } from "./klaxonClient";
 import { DirectorMessages } from "./DirectorMessages";
 
 // Klaxon's side of MODAQ's phone view, which covers this page with the question alone. The buzz panel is still there
@@ -30,14 +30,42 @@ export function usePhoneHost(client: KlaxonClient, state: IPublicRoomState | und
         ]
             .filter((text) => text !== "")
             .join(" · ") || undefined;
+    // By name, as the header has it. The link works before the name is in.
+    const tournamentCode = state?.tournamentCode || undefined;
+    const [tournamentName, setTournamentName] = React.useState<string | undefined>(undefined);
+    React.useEffect(() => {
+        if (tournamentCode == undefined) {
+            return;
+        }
+        let gone = false;
+        KlaxonApi.getTournament(tournamentCode)
+            .then((t) => {
+                if (!gone) setTournamentName(t.name);
+            })
+            .catch(() => undefined);
+        return () => {
+            gone = true;
+        };
+    }, [tournamentCode]);
     const host = React.useMemo<IPhoneHost>(
         () => ({
             label: isShootout ? "Standings, buzzer, chat" : state?.chatOn ? "Buzzer, players, chat" : "Buzzer, players",
             attention,
             hideScore: isShootout,
             onOpen: () => setIsOpen(true),
+            links: [
+                { label: "Klaxon home", href: "/" },
+                ...(tournamentCode == undefined
+                    ? []
+                    : [
+                          {
+                              label: tournamentName ?? "Tournament",
+                              href: `/tp/${tournamentCode}?room=${client.code}`,
+                          },
+                      ]),
+            ],
         }),
-        [isShootout, state?.chatOn, attention]
+        [isShootout, state?.chatOn, attention, tournamentCode, tournamentName, client]
     );
     const close = isOpen
         ? ReactDOM.createPortal(

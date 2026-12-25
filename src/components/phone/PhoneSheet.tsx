@@ -35,6 +35,7 @@ export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps):
     const [path, setPath] = React.useState<string[]>([]);
     // A player opened from their name in the score goes back there
     const [fromScore, setFromScore] = React.useState(false);
+    const [openedAt] = React.useState(() => Date.now());
     const sheetRef: React.MutableRefObject<HTMLDivElement | null> = React.useRef(null);
     const depth: number = path.length;
     React.useEffect(() => {
@@ -143,6 +144,27 @@ export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps):
         };
         body = (
             <>
+                {host?.links != undefined && host.links.length > 0 && (
+                    <nav className="mq-ph-out" aria-label="Leave the game">
+                        {host.links.map((link) => (
+                            <a
+                                key={link.href}
+                                href={link.href}
+                                onClick={(event) => {
+                                    // A second tap on the score, just as this came up under it
+                                    if (Date.now() - openedAt < 400) {
+                                        event.preventDefault();
+                                    }
+                                }}
+                            >
+                                <svg width="9" height="14" viewBox="0 0 9 14" aria-hidden="true">
+                                    <path d="M7 2L2 7l5 5" fill="none" stroke="currentColor" strokeWidth="2.5" />
+                                </svg>
+                                <span>{link.label}</span>
+                            </a>
+                        ))}
+                    </nav>
+                )}
                 {host?.hideScore !== true && (
                     <div className="mq-ph-teams">
                         {game.isIndividualGame
@@ -249,24 +271,49 @@ export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps):
                 </div>
                 <div className="mq-ph-set">
                     <span>
-                        Auto-scroll tossups
+                        Long questions
                         <small>
-                            {uiState.trackReaderWithMicrophone
+                            {reading.layout === "fit"
+                                ? "Smaller text, to fit the screen."
+                                : reading.layout === "pages"
+                                ? uiState.trackReaderWithMicrophone
+                                    ? "Larger text. Pages turn with your voice."
+                                    : "Larger text, a page at a time."
+                                : uiState.trackReaderWithMicrophone
                                 ? "Larger text that follows your voice."
                                 : "Larger text. Start sets it moving."}
                         </small>
                     </span>
-                    <button
-                        className={`mq-ph-btn${reading.autoScroll ? " on" : ""}`}
-                        role="switch"
-                        aria-checked={reading.autoScroll}
-                        aria-label="Auto-scroll tossups"
-                        onClick={() => props.onReadingChange({ autoScroll: !reading.autoScroll })}
-                    >
-                        {reading.autoScroll ? "On" : "Off"}
-                    </button>
+                    <div className="mq-ph-seg" role="radiogroup" aria-label="Long questions">
+                        {layouts.map(({ value, label }) => (
+                            <button
+                                key={value}
+                                className={reading.layout === value ? "on" : undefined}
+                                role="radio"
+                                aria-checked={reading.layout === value}
+                                onClick={() => props.onReadingChange({ layout: value })}
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </div>
                 </div>
-                {reading.autoScroll && (
+                {reading.layout === "pages" && (
+                    <>
+                        <Switch
+                            label="Repeat the last line"
+                            detail="At the top of the next page."
+                            isOn={reading.repeatLine}
+                            onChange={(repeatLine) => props.onReadingChange({ repeatLine })}
+                        />
+                        <Switch
+                            label="Swipe to turn pages"
+                            isOn={reading.swipe}
+                            onChange={(swipe) => props.onReadingChange({ swipe })}
+                        />
+                    </>
+                )}
+                {reading.layout === "scroll" && (
                     <div className="mq-ph-set">
                         <span>
                             Scroll speed
@@ -387,5 +434,31 @@ function Arrow(): JSX.Element {
         <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
             <path d="M5 2l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2.5" />
         </svg>
+    );
+}
+
+const layouts: { value: PhoneView.ReadingLayout; label: string }[] = [
+    { value: "fit", label: "Fit" },
+    { value: "scroll", label: "Scroll" },
+    { value: "pages", label: "Pages" },
+];
+
+function Switch(props: { label: string; detail?: string; isOn: boolean; onChange: (isOn: boolean) => void }): JSX.Element {
+    return (
+        <div className="mq-ph-set">
+            <span>
+                {props.label}
+                {props.detail != undefined && <small>{props.detail}</small>}
+            </span>
+            <button
+                className={`mq-ph-btn${props.isOn ? " on" : ""}`}
+                role="switch"
+                aria-checked={props.isOn}
+                aria-label={props.label}
+                onClick={() => props.onChange(!props.isOn)}
+            >
+                {props.isOn ? "On" : "Off"}
+            </button>
+        </div>
     );
 }
