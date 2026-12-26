@@ -1,13 +1,15 @@
 import * as React from "react";
 import { observer } from "mobx-react-lite";
 
-import * as PacketState from "../../state/PacketState";
 import { IBonusAnswerPart } from "../../state/Events";
 import { AppState } from "../../state/AppState";
 import { Cycle } from "../../state/Cycle";
 import { IGameFormat } from "../../state/IGameFormat";
 import { Bonus, BonusPart } from "../../state/PacketState";
-import { FormattedText } from "../FormattedText";
+import { PhoneText } from "./PhoneGuides";
+
+// An answer line this long gets the full width under the buttons
+const longAnswer = 130;
 
 /** Whether anyone has ruled on a bonus part: MODAQ leaves the team of an unread part blank */
 export function isPartMarked(part: IBonusAnswerPart | undefined): boolean {
@@ -18,11 +20,13 @@ export function isPartMarked(part: IBonusAnswerPart | undefined): boolean {
 export const PhoneBonus = observer(function PhoneBonus(props: IPhoneBonusProps): JSX.Element {
     const { bonus, cycle } = props;
     const gameFormat: IGameFormat = props.appState.activeGame.gameFormat;
+    // The part being read: the first with no ruling
+    const current: number = bonus.parts.findIndex((_, index) => !isPartMarked(cycle.bonusAnswer?.parts[index]));
     return (
         <>
             {bonus.leadin !== "" && (
                 <div className="mq-ph-leadin">
-                    <FormattedText segments={PacketState.getBonusWords(bonus.leadin, gameFormat)} />
+                    <PhoneText text={bonus.leadin} gameFormat={gameFormat} />
                 </div>
             )}
             {bonus.parts.map((part, index) => (
@@ -41,6 +45,7 @@ export const PhoneBonus = observer(function PhoneBonus(props: IPhoneBonusProps):
                             : []
                     }
                     folds={props.folds}
+                    isCurrent={index === current}
                     onMark={props.onMark}
                 />
             ))}
@@ -53,7 +58,10 @@ export interface IPhoneBonusProps {
     bonus: Bonus;
     cycle: Cycle;
 
-    /** A long bonus: a part folds to its answer once it's ruled on, so the next one moves up */
+    /**
+     * A bonus too long for the screen: a part folds to its answer once it's ruled on, so the next one moves up, and the
+     * parts still to come show the start of their answer lines
+     */
     folds: boolean;
 
     /** The team that gets the part: "" for no ruling yet */
@@ -71,19 +79,23 @@ const PhoneBonusPart = observer(function PhoneBonusPart(props: IPhoneBonusPartPr
     // Ruling on it again folds it again
     React.useEffect(() => setReopened(false), [marked, isCorrect]);
 
+    // The part being read always has its whole answer line
+    const isCut: boolean = props.folds && !marked && !props.isCurrent && !wholeAnswer;
+
     const answerRef: React.MutableRefObject<HTMLDivElement | null> = React.useRef(null);
     const [isLong, setIsLong] = React.useState(false);
     React.useLayoutEffect(() => {
         const element: HTMLDivElement | null = answerRef.current;
-        if (element != null && !wholeAnswer) {
+        if (element != null && isCut) {
             setIsLong(element.scrollHeight > element.clientHeight + 2);
         }
     });
 
     const label = `[${part.value}${part.difficultyModifier ?? ""}] `;
-    const answerText = PacketState.getBonusWords(part.answer.trimStart(), props.gameFormat);
+    const answerText: string = part.answer.trimStart();
+    const isWide: boolean = !isCut && answerText.replace(/<[^>]*>/g, "").length > longAnswer;
     const marks: JSX.Element = (
-        <>
+        <div className="mq-ph-marks">
             <button
                 className={`mq-ph-mark no${isMissed ? " on" : ""}`}
                 aria-label={`Part ${index + 1} missed`}
@@ -104,7 +116,7 @@ const PhoneBonusPart = observer(function PhoneBonusPart(props: IPhoneBonusPartPr
                     <path d="M3 12l5.5 5.5L19 5" fill="none" stroke="currentColor" strokeWidth="3.2" />
                 </svg>
             </button>
-        </>
+        </div>
     );
     const bounceback: JSX.Element | undefined =
         isMissed && props.otherTeams.length > 0 ? (
@@ -134,9 +146,7 @@ const PhoneBonusPart = observer(function PhoneBonusPart(props: IPhoneBonusPartPr
                 <div className="mq-ph-folded">
                     <button aria-label={`Show part ${index + 1} again`} onClick={() => setReopened(true)}>
                         <b>{label}</b>
-                        <FormattedText
-                            segments={PacketState.getBonusWords(text !== "" ? text : part.answer, props.gameFormat)}
-                        />
+                        <PhoneText text={text !== "" ? text : part.answer} gameFormat={props.gameFormat} />
                         <Chevron />
                     </button>
                     {marks}
@@ -150,15 +160,16 @@ const PhoneBonusPart = observer(function PhoneBonusPart(props: IPhoneBonusPartPr
         <div className="mq-ph-part" data-part={index}>
             <div>
                 <b>{label}</b>
-                <FormattedText segments={PacketState.getBonusWords(part.question, props.gameFormat)} />
+                <PhoneText text={part.question} gameFormat={props.gameFormat} />
             </div>
-            <div className="mq-ph-part-answer">
+            <div className={`mq-ph-part-answer${isWide ? " wide" : ""}`}>
+                {isWide && marks}
                 <div>
-                    <div ref={answerRef} className={wholeAnswer ? undefined : "mq-ph-clamp"}>
+                    <div ref={answerRef} className={isCut ? "mq-ph-clamp" : undefined}>
                         <span className="mq-ph-label">ANSWER: </span>
-                        <FormattedText segments={answerText} />
+                        <PhoneText text={answerText} gameFormat={props.gameFormat} />
                     </div>
-                    {isLong && (
+                    {isLong && props.folds && !marked && !props.isCurrent && (
                         <button
                             className="mq-ph-link"
                             style={{ marginLeft: -8 }}
@@ -168,7 +179,7 @@ const PhoneBonusPart = observer(function PhoneBonusPart(props: IPhoneBonusPartPr
                         </button>
                     )}
                 </div>
-                {marks}
+                {!isWide && marks}
             </div>
             {bounceback}
         </div>
@@ -183,6 +194,7 @@ interface IPhoneBonusPartProps {
     gameFormat: IGameFormat;
     otherTeams: string[];
     folds: boolean;
+    isCurrent: boolean;
     onMark: (index: number, teamName: string, points: number) => void;
 }
 

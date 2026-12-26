@@ -48,6 +48,11 @@ export function placeMenu(input: IMenuPlacementInput): IMenuPlacement {
     };
 }
 
+/** Whether a menu that's already up, and hasn't been told to move, still leaves the word clear */
+export function isClearOfWord(top: number, menuHeight: number, wordTop: number, wordBottom: number): boolean {
+    return top >= wordBottom + wordGap || top + menuHeight <= wordTop - wordGap;
+}
+
 export interface IBox {
     left: number;
     right: number;

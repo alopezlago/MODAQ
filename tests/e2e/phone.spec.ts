@@ -28,7 +28,7 @@ test.beforeAll(() => {
             bonuses: [
                 {
                     leadin: "Answer the following about marine biology in American fiction, for 10 points each.",
-                    parts: [longPart, longPart, longPart],
+                    parts: [longPart, `Lope de Vega (“LOH-pay day VAY-guh”) wrote plays. ${longPart}`, longPart],
                     answers: [longAnswer, "Edward <b><u>Ricketts</u></b>", longAnswer],
                     values: [10, 10, 10],
                 },
@@ -307,6 +307,95 @@ test.describe("Phone view", () => {
         await expect(phone.getByRole("button", { name: "Next tossup" })).toBeVisible();
     });
 
+    test("Holding and sliding down the page with a real touch", async ({ page }) => {
+        await startOnPhone(page);
+        const from = (await word(page, 3).boundingBox())!;
+        const to = (await word(page, 20).boundingBox())!;
+        const touch = await page.context().newCDPSession(page);
+        const send = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) =>
+            touch.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+        await send("touchStart", from.x + 4, from.y + 8);
+        await page.waitForTimeout(250);
+        for (let i = 1; i <= 8; i++) {
+            await send("touchMove", from.x + 4 + ((to.x - from.x) * i) / 8, from.y + 8 + ((to.y - from.y) * i) / 8);
+            await page.waitForTimeout(20);
+        }
+        await expect(page.locator(".mq-ph-aim")).toBeVisible();
+        await send("touchEnd");
+        await expect(word(page, 20)).toHaveClass(/on/);
+    });
+
+    test("The arrows move the buzz a word at a time, and keep going when held", async ({ page }) => {
+        const phone = await startOnPhone(page);
+        await word(page, 8).click();
+        await press(page, PLAYER_ALICE);
+        const top = async (): Promise<number> => (await page.locator(".mq-ph-menu").boundingBox())!.y;
+        const back = phone.getByRole("button", { name: "Back a word" });
+        const on = phone.getByRole("button", { name: "On a word" });
+        await expect(on).toBeVisible();
+        const before = await top();
+        await back.click();
+        await expect(word(page, 7)).toHaveClass(/on/);
+        await back.click();
+        await expect(word(page, 6)).toHaveClass(/on/);
+        // Going back never brings the word under it
+        expect(await top()).toBe(before);
+        await on.click();
+        await expect(word(page, 7)).toHaveClass(/on/);
+        // Held, it runs on, and the click at the end isn't one more
+        const box = (await on.boundingBox())!;
+        await page.mouse.move(box.x + 20, box.y + 20);
+        await page.mouse.down();
+        await expect
+            .poll(async () => Number(await page.locator("[data-mark].on").first().getAttribute("data-mark")))
+            .toBeGreaterThan(14);
+        await page.mouse.up();
+        const at = await page.locator("[data-mark].on").first().getAttribute("data-mark");
+        await page.waitForTimeout(400);
+        expect(await page.locator("[data-mark].on").first().getAttribute("data-mark")).toBe(at);
+        await expectMenuClearOfWord(page, Number(at));
+    });
+
+    test("The buzz menu opens the whole answer line, and folds it after", async ({ page }) => {
+        await startOnPhone(page);
+        await expect(page.locator(".mq-ph-full")).toHaveCount(0);
+        await word(page, 12).click();
+        const full = page.locator(".mq-ph-full");
+        await expect(full).toContainText("do not accept or prompt on");
+        // All of it, clear of the word and the menu
+        expect(await full.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
+        const top = (await full.boundingBox())!.y;
+        const marked = (await word(page, 12).boundingBox())!;
+        const menu = (await page.locator(".mq-ph-menu").boundingBox())!;
+        expect(marked.y + marked.height).toBeLessThanOrEqual(top);
+        expect(menu.y + menu.height).toBeLessThanOrEqual(top + 1);
+        await press(page, "Cancel");
+        await expect(full).toHaveCount(0);
+    });
+
+    test("A finished bonus moves on by itself, unless it's touched", async ({ page }) => {
+        const phone = await startOnPhone(page);
+        const head = phone.getByRole("button", { name: "Score and game menu" });
+        await word(page, 12).click();
+        await press(page, `${PLAYER_ALICE} correct`);
+        await expect(head).toContainText("B1");
+        for (const part of [1, 2, 3]) {
+            await press(page, `Part ${part} correct`);
+        }
+        // A touch keeps it here
+        await phone.getByRole("status").click();
+        await page.waitForTimeout(2200);
+        await expect(head).toContainText("B1");
+        await press(page, "Part 3 correct");
+        await press(page, "Part 3 correct");
+        await expect(head).toContainText("T2", { timeout: 4000 });
+        // Undo comes back, and stays
+        await press(page, "Undo");
+        await expect(head).toContainText("B1");
+        await page.waitForTimeout(2200);
+        await expect(head).toContainText("B1");
+    });
+
     test("Holding and sliding picks the word under the finger", async ({ page }) => {
         const phone = await startOnPhone(page);
         const from = (await word(page, 10).boundingBox())!;
@@ -330,6 +419,86 @@ test.describe("Phone view", () => {
         await expect(word(page, index)).toHaveText("Okamura");
         await guide.click();
         await expect(word(page, index)).toHaveClass(/on/);
+    });
+
+    test("Guides above their words, in tossups and bonuses, and on the right page", async ({ page }) => {
+        const phone = await startOnPhone(page, { width: 390, height: 480 });
+        await press(page, "Score and game menu");
+        await phone.getByRole("radio", { name: "Above" }).click();
+        await phone.getByRole("radio", { name: "Pages" }).click();
+        await phone.getByRole("button", { name: "Close the game menu" }).click({ position: { x: 100, y: 10 } });
+        const guided = page.locator(".mq-ph-guided").first();
+        await expect(guided).toHaveText("oh·kah·MOO·rahOkamura");
+        const guide = (await guided.locator(".mq-ph-guide").boundingBox())!;
+        const under = (await guided.locator("[data-mark]").boundingBox())!;
+        expect(guide.y + guide.height).toBeLessThanOrEqual(under.y + 4);
+        await expect(phone).not.toContainText("(“oh");
+        await shot(page, "15-guide-above");
+        await page.waitForTimeout(350);
+        await guided.locator(".mq-ph-guide").click();
+        await expect(guided.locator("[data-mark]")).toHaveClass(/on/);
+        // This short, the menu asks for the team first
+        await press(page, TEAM_ALPHA);
+        await press(page, `${PLAYER_ALICE} correct`);
+        await expect(phone.getByRole("button", { name: "Score and game menu" })).toContainText("B1");
+        await expect(page.locator(".mq-ph-part .mq-ph-guided")).toHaveCount(1);
+    });
+
+    test("The bonus part being read has its whole answer line, and a size of its own", async ({ page }) => {
+        const phone = await startOnPhone(page);
+        await word(page, 30).click();
+        await press(page, `${PLAYER_ALICE} correct`);
+        const isCut = (part: number): Promise<boolean> =>
+            page
+                .locator(`[data-part="${part}"]`)
+                .evaluate((element) =>
+                    Array.from(element.querySelectorAll(".mq-ph-clamp")).some((e) => e.scrollHeight > e.clientHeight + 2)
+                );
+        await expect.poll(() => isCut(2)).toBe(true);
+        expect(await isCut(0)).toBe(false);
+        await press(page, "Part 1 correct");
+        await press(page, "Part 2 missed");
+        await expect.poll(() => isCut(2)).toBe(false);
+        const size = (): Promise<number> =>
+            page.locator(".mq-ph-part-answer").last().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+        const before = await size();
+        await press(page, "Score and game menu");
+        await phone.getByRole("button", { name: "Larger answer" }).click();
+        await phone.getByRole("button", { name: "Larger answer" }).click();
+        await phone.getByRole("button", { name: "Close the game menu" }).click({ position: { x: 100, y: 10 } });
+        expect(await size()).toBe(before + 4);
+        await press(page, "Part 3 correct");
+        await expect(phone.getByRole("button", { name: "Score and game menu" })).toContainText("T2", { timeout: 6000 });
+        expect(
+            await page.locator(".mq-ph-answer").evaluate((element) => parseFloat(getComputedStyle(element).fontSize))
+        ).toBe(23);
+    });
+
+    test("The scoresheet is one tap from the score", async ({ page }) => {
+        const phone = await startOnPhone(page);
+        await word(page, 5).click();
+        await press(page, PLAYER_BOB);
+        await press(page, "Wrong −5");
+        await word(page, 30).click();
+        await press(page, `${PLAYER_ALICE} correct`);
+        await press(page, "Part 1 correct");
+        await press(page, "Part 2 missed");
+        await press(page, "Part 3 correct");
+        await expect(phone.getByRole("button", { name: "Score and game menu" })).toContainText("T2", { timeout: 6000 });
+        await press(page, "Score and game menu");
+        await phone.getByRole("button", { name: "Scoresheet" }).click();
+        const sheet = phone.getByRole("dialog", { name: "Score and game menu" });
+        const row = sheet.locator(".mq-ph-ss tbody tr").first();
+        await expect(row).toContainText(`+15 ${PLAYER_ALICE}`);
+        await expect(row).toContainText(`−5 ${PLAYER_BOB}`);
+        await expect(row).toContainText("+20 ✓✗✓");
+        await expect(sheet).toContainText("Bonuses: 1 heard, 20.0 points each");
+        await shot(page, "16-scoresheet");
+        expect(await sheet.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+        await page.waitForTimeout(350);
+        await sheet.getByRole("button", { name: "Go to question 1" }).click();
+        await expect(phone.getByRole("button", { name: "Score and game menu" })).toContainText("1");
+        await expect(sheet).toHaveCount(0);
     });
 
     test("The answer opens over the question and leaves the menu room", async ({ page }) => {

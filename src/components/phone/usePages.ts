@@ -196,8 +196,11 @@ function measure(scroller: HTMLElement, text: HTMLElement, height: number): ILin
 
         const range: Range = document.createRange();
         const walker: TreeWalker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+        // Words stay with the guide above them
+        const guided: Element[] = Array.from(block.querySelectorAll(".mq-ph-guided"));
+        lines.push(...guided.map((words) => toLine(words.getBoundingClientRect())));
         for (let node = walker.nextNode(); node != null; node = walker.nextNode()) {
-            if ((node.textContent ?? "").trim() !== "") {
+            if ((node.textContent ?? "").trim() !== "" && node.parentElement?.closest(".mq-ph-guided") == null) {
                 range.selectNodeContents(node);
                 lines.push(...Array.from(range.getClientRects()).map(toLine));
             }

@@ -3,7 +3,6 @@ import { observer } from "mobx-react-lite";
 
 import * as CycleChooserController from "../CycleChooserController";
 import * as GameFormats from "../../state/GameFormats";
-import * as PacketState from "../../state/PacketState";
 import * as PhoneView from "../../state/PhoneView";
 import * as TossupQuestionController from "../TossupQuestionController";
 import { AboveTossupContext } from "../../contexts/AboveTossupContext";
@@ -24,12 +23,14 @@ import { Answer } from "../Answer";
 import { onNextClick } from "../CycleChooser";
 import { BonusProtestDialog } from "../dialogs/BonusProtestDialog";
 import { TossupProtestDialog } from "../dialogs/TossupProtestDialog";
+import { buildReadingLayout, ReadingUnit } from "../ClueLines";
 import { FormattedText } from "../FormattedText";
 import { ReaderFollowerIndicator } from "../ReaderFollowerIndicator";
 import { useReaderFollower } from "../useReaderFollower";
 import { isPartMarked, PhoneBonus } from "./PhoneBonus";
 import { IWho, PhonePick, PhoneRule } from "./PhoneBuzzMenu";
-import { IBox, IMenuPlacement, nearestBox, placeMenu } from "./PhoneMenuPlacement";
+import { getGuideKey, GuidedWords, PhoneText } from "./PhoneGuides";
+import { IBox, IMenuPlacement, nearestBox, placeMenu, isClearOfWord } from "./PhoneMenuPlacement";
 import { signed } from "./PhoneScores";
 import { PhoneSheet } from "./PhoneSheet";
 import { useAutoScroll } from "./useAutoScroll";
@@ -273,6 +274,13 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
         openMenu(wordIndex, waiting);
     };
 
+    // A question that this screen just ended moves on by itself, after a moment to see the score and correct a tap. Any
+    // touch in that moment stays on it.
+    const [leaving, setLeaving] = React.useState<{ questionKey: string; afterInMs: number } | undefined>(undefined);
+    const leaveIfOver = (isMissed: boolean): void =>
+        // Longer after a miss, with the answer still to give
+        setLeaving({ questionKey, afterInMs: isMissed ? 3000 : 1500 });
+
     const rule = (isCorrect: boolean, who: IWho | undefined = player): void => {
         if (who == undefined || cycle == undefined) {
             return;
@@ -319,6 +327,7 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
 
         setAnswerOpen(false);
         closeMenu();
+        leaveIfOver(!isCorrect);
         if (isCorrect) {
             if (CycleChooserController.hasBonusStep(appState, cycleIndex)) {
                 uiState.setShowingBonus(true);
@@ -387,6 +396,8 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
         if (!wasMarked) {
             scrollAfter.current = index;
         }
+
+        leaveIfOver(points === 0);
     };
 
     // What's left behind when the reader moves on, so a stray tap on Next shows
@@ -453,12 +464,14 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
     const textRef: React.MutableRefObject<HTMLDivElement | null> = React.useRef(null);
     const menuRef: React.MutableRefObject<HTMLDivElement | null> = React.useRef(null);
     const answerRef: React.MutableRefObject<HTMLDivElement | null> = React.useRef(null);
+    const barRef: React.MutableRefObject<HTMLDivElement | null> = React.useRef(null);
     const foldRef: React.MutableRefObject<HTMLDivElement | null> = React.useRef(null);
     const windowKey: string = useWindowKey();
     const [folds, setFolds] = React.useState(false);
     const [overflows, setOverflows] = React.useState(false);
     const isScrolled: boolean = reading.layout === "scroll" && !onBonus;
     const isPaged: boolean = reading.layout === "pages";
+    const guideKey: string = getGuideKey(uiState);
 
     // As large as fits, once per question: the text never changes size or moves while it's being read. A bonus too long
     // for that is read at a comfortable size and scrolls, each part folding once it's ruled on.
@@ -490,8 +503,31 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
         setOverflows(scroller.scrollHeight > scroller.clientHeight + 4);
         scroller.classList.remove("measuring");
         scroller.scrollTop = 0;
+        if (!onBonus || isPaged || isLongBonus) {
+            return;
+        }
+
+        // Measured as the last question left it, with its parts folded or not: once more, as this one is
+        const check: number = window.requestAnimationFrame(() => {
+            if (scroller.scrollHeight > scroller.clientHeight + 1) {
+                text.style.fontSize = `${longBonusText + sizeChange}px`;
+                setFolds(true);
+                setOverflows(true);
+            }
+        });
+        return () => window.cancelAnimationFrame(check);
         // Only these: not every render, or the question would resize as its marks and prompts come and go
-    }, [questionKey, sizeChange, reading.lineSpacing, isScrolled, isPaged, windowKey, uiState.fontFamily]);
+    }, [
+        questionKey,
+        sizeChange,
+        reading.lineSpacing,
+        reading.answerSize,
+        guideKey,
+        isScrolled,
+        isPaged,
+        windowKey,
+        uiState.fontFamily,
+    ]);
 
     const pages: IPages = usePages({
         scrollRef,
@@ -545,7 +581,13 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
     React.useLayoutEffect(() => {
         const fold: HTMLDivElement | null = foldRef.current;
         setIsLongAnswer(fold != null && fold.scrollHeight > fold.clientHeight + 2);
-    }, [answer, onBonus, windowKey, uiState.fontFamily]);
+    }, [answer, onBonus, windowKey, uiState.fontFamily, reading.answerSize, guideKey]);
+
+    // All of it while a buzz is being ruled on, and folded again after
+    React.useLayoutEffect(() => {
+        setAnswerOpen(isOpen && isLongAnswer);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isOpen]);
 
     // After a part of a long bonus is ruled on, the next one comes up, with that one folded above it
     const scrollAfter: React.MutableRefObject<number | undefined> = React.useRef(undefined);
@@ -582,6 +624,7 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
     const [answerHeight, setAnswerHeight] = React.useState(300);
     const menuKey = `${screenKey}/${mark}/${answerOpen}/${withBench}/${windowKey}`;
     const measuredKey: React.MutableRefObject<string> = React.useRef("");
+    const steppedTo: React.MutableRefObject<number> = React.useRef(-1);
     React.useLayoutEffect(() => {
         const scroller: HTMLDivElement | null = scrollRef.current;
         const menu: HTMLDivElement | null = menuRef.current;
@@ -626,11 +669,24 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
             scroller.scrollTop = word.offsetTop - scroller.clientHeight / 2;
         }
 
-        // The whole answer line, when it's open, covers the bottom of the text
-        const covered: number = answerOpen
-            ? Math.max(0, (answerRef.current?.querySelector<HTMLElement>(".mq-ph-full")?.offsetHeight ?? 0) - (answerRef.current?.offsetHeight ?? 0))
-            : 0;
+        // The whole answer line, when it's open, takes the bar's place first, and then the bottom of the text: up to the
+        // word, and with room left for the menu. A longer one scrolls.
         menu.style.maxHeight = "";
+        const whole: HTMLElement | null | undefined = answerRef.current?.querySelector<HTMLElement>(".mq-ph-full");
+        let covered = 0;
+        if (answerOpen && whole != undefined) {
+            const strip: number = answerRef.current?.offsetHeight ?? 0;
+            const below: number = barRef.current?.offsetHeight ?? 0;
+            const text: number = Math.min(
+                scroller.scrollTop + scroller.clientHeight - word.offsetTop - word.offsetHeight - 8,
+                scroller.clientHeight - menu.offsetHeight - 60
+            );
+            whole.style.bottom = `-${below}px`;
+            whole.style.minHeight = `${strip + below}px`;
+            whole.style.maxHeight = `${strip + below + Math.max(0, text)}px`;
+            covered = Math.max(0, whole.offsetHeight - strip - below);
+        }
+
         // Over the word it can cover the score bar too, but under it the answer line stays in sight
         const place = (): IMenuPlacement =>
             placeMenu({
@@ -661,11 +717,30 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
 
         // On the screen, not in the text
         next = { ...next, top: next.top - scroller.scrollTop + scroller.offsetTop };
+        // Moving a word at a time, the buttons stay under the finger unless they'd be on the word
+        const wordTop: number = word.offsetTop - scroller.scrollTop + scroller.offsetTop;
+        if (
+            steppedTo.current === mark &&
+            next.fits &&
+            placement?.fits === true &&
+            isClearOfWord(placement.top, menu.offsetHeight, wordTop, wordTop + word.offsetHeight)
+        ) {
+            next = placement;
+        }
+
         menu.style.maxHeight = next.maxHeight == undefined ? "" : `${next.maxHeight}px`;
         if (placement?.top !== next.top || placement.maxHeight !== next.maxHeight) {
             setPlacement(next);
         }
     });
+
+    // When it does move, the next tap was meant for what was there before
+    const menuTop: number | undefined = placement?.top;
+    React.useLayoutEffect(() => {
+        if (steppedTo.current >= 0 && menuTop != undefined) {
+            armedAt.current = Date.now() + 2 * settleInMs;
+        }
+    }, [menuTop]);
 
     const toggleAnswer = (): void => {
         const scroller: HTMLDivElement | null = scrollRef.current;
@@ -698,7 +773,16 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
         // A pronunciation guide means the word it's for
         const guide: Element | null | undefined = document.elementFromPoint(x, y)?.closest("[data-guide]");
         if (guide != undefined && scroller.contains(guide)) {
-            return Number(guide.getAttribute("data-guide"));
+            // Above several words, the one it's over
+            const under: HTMLElement[] = Array.from(
+                guide.parentElement?.querySelectorAll<HTMLElement>(".mq-ph-guided-words [data-mark]") ?? []
+            );
+            const over: number = nearestBox(
+                under.map((element) => element.getBoundingClientRect()),
+                x,
+                y
+            );
+            return Number(over < 0 ? guide.getAttribute("data-guide") : under[over].getAttribute("data-mark"));
         }
 
         const elements: HTMLElement[] = Array.from(scroller.querySelectorAll<HTMLElement>("[data-mark]")).filter(
@@ -714,6 +798,18 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
         setAim(-1);
     };
     React.useEffect(() => () => window.clearTimeout(hold.current), []);
+    // Once a word is held, sliding to another isn't scrolling: the browser would take the finger over and cancel it.
+    // React listens passively, so it can't say so.
+    React.useEffect(() => {
+        const scroller: HTMLDivElement | null = scrollRef.current;
+        const onTouchMove = (event: TouchEvent): void => {
+            if (press.current?.isHeld === true && event.cancelable) {
+                event.preventDefault();
+            }
+        };
+        scroller?.addEventListener("touchmove", onTouchMove, { passive: false });
+        return () => scroller?.removeEventListener("touchmove", onTouchMove);
+    }, []);
     const onPointerDown = (event: React.PointerEvent): void => {
         if (sheet || event.button > 0) {
             return;
@@ -785,6 +881,7 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
         }
 
         if (index >= 0) {
+            steppedTo.current = -1;
             tapWord(index);
         }
     };
@@ -799,7 +896,7 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
     // ---- What's on screen -------------------------------------------------------------------------------------------
     const scores: number[] = game.finalScore ?? [];
     const theme = `mq-ph${uiState.useDarkMode ? " dark" : ""}`;
-    const style = { "--question-font": uiState.fontFamily } as React.CSSProperties;
+    const style = { "--question-font": uiState.fontFamily, "--answer-change": `${reading.answerSize}px` } as React.CSSProperties;
     const teamNames: string[] = game.teamNames;
     let headTeams: { name: string; score: number }[] = teamNames.map((name, index) => ({ name, score: scores[index] ?? 0 }));
     if (host?.hideScore) {
@@ -867,6 +964,26 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
           (isNew ? "Tap a word when someone buzzes. Tap the score for the rest." : undefined);
     // Turning the page is what comes next while there's more of the question to read
     const isTurning: boolean = pages.count > 1 && !isLastPage && (onBonus ? !isBonusOver : isLive && !isDead);
+    // Going back to correct an earlier question doesn't lead on to the one after it
+    const isFurthest = !game.playableCycles
+        .slice(cycleIndex + 1)
+        .some((later) => later.orderedBuzzes.length > 0);
+    const isOver: boolean = onBonus ? bonus != undefined && isBonusOver : isDead || cycle?.correctBuzz != undefined;
+    const isLeaving: boolean =
+        leaving?.questionKey === questionKey && isOver && isFurthest && !isLast && !isOpen && !sheet && waiting == undefined;
+    const leave: React.MutableRefObject<() => void> = React.useRef(() => undefined);
+    leave.current = () => {
+        setLeaving(undefined);
+        move(() => CycleChooserController.next(appState));
+    };
+    React.useEffect(() => {
+        if (!isLeaving || leaving == undefined) {
+            return;
+        }
+
+        const timer: number = window.setTimeout(() => leave.current(), leaving.afterInMs);
+        return () => window.clearTimeout(timer);
+    }, [isLeaving, leaving]);
     const canUndo: boolean = steps.length > 0 || (history?.depth ?? 0) > 0;
 
     const head: JSX.Element = (
@@ -889,15 +1006,13 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
     );
 
     let guideFor = 0;
-    const text: JSX.Element[] = words.map((word) => {
+    const renderWord = (word: ITossupWord): JSX.Element => {
         if (!word.canBuzzOn) {
             const isGuide: boolean = word.word[0]?.pronunciation === true;
             return (
-                <React.Fragment key={`n${word.nonWordIndex}`}>
-                    <span className="mq-ph-aside" data-guide={isGuide ? guideFor : undefined}>
-                        <FormattedText segments={word.word} />
-                    </span>{" "}
-                </React.Fragment>
+                <span className="mq-ph-aside" data-guide={isGuide ? guideFor : undefined}>
+                    <FormattedText segments={word.word} />
+                </span>
             );
         }
 
@@ -921,13 +1036,44 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
         }
 
         return (
-            <React.Fragment key={index}>
-                <span className={classes.join(" ")} data-mark={index}>
-                    {word.isLastWord ? <span className="mq-ph-end">■ End</span> : <FormattedText segments={word.word} />}
-                </span>{" "}
-            </React.Fragment>
+            <span className={classes.join(" ")} data-mark={index}>
+                {word.isLastWord ? <span className="mq-ph-end">■ End</span> : <FormattedText segments={word.word} />}
+            </span>
         );
-    });
+    };
+    const isAbove: boolean = uiState.pronunciationGuidesAbove;
+    const units: ReadingUnit[] | undefined = React.useMemo(
+        () =>
+            isAbove
+                ? buildReadingLayout(
+                      words,
+                      gameFormat.powers.map((power) => power.marker)
+                  ).units
+                : undefined,
+        [words, gameFormat, isAbove]
+    );
+    const text: JSX.Element[] = (
+        units == undefined
+            ? words.map((word) => renderWord(word))
+            : [
+                  ...units.flatMap((unit) => {
+                      if (unit.kind !== "guided") {
+                          return (unit.kind === "word" ? [unit.word] : unit.words).map((word) => renderWord(word));
+                      }
+
+                      const lastWord: ITossupWord = unit.words[unit.words.length - 1];
+                      return [
+                          <GuidedWords
+                              key="guided"
+                              unit={unit}
+                              renderWord={renderWord}
+                              guideFor={lastWord.canBuzzOn ? lastWord.wordIndex : undefined}
+                          />,
+                      ];
+                  }),
+                  ...words.filter((word) => word.canBuzzOn && word.isLastWord).map((word) => renderWord(word)),
+              ]
+    ).map((element, index) => <React.Fragment key={index}>{element} </React.Fragment>);
 
     let question: JSX.Element;
     if (onBonus) {
@@ -956,7 +1102,6 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
         question = <div>No more tossups in the packet. Tap the top, then Add questions.</div>;
     }
 
-    const answerWords = React.useMemo(() => PacketState.getBonusWords(answer.trimStart(), gameFormat), [answer, gameFormat]);
     const queued: number = Math.max(0, (uiState.hostBuzzer?.queueCount ?? 0) - 1);
     const isOut: boolean =
         player != undefined &&
@@ -970,7 +1115,12 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
         .join(", ");
 
     return (
-        <div className={theme} style={style} data-phone-view="true">
+        <div
+            className={theme}
+            style={style}
+            data-phone-view="true"
+            onPointerDownCapture={() => setLeaving(undefined)}
+        >
             {cycle != undefined && <TossupProtestDialog appState={appState} cycle={cycle} />}
             {cycle != undefined && bonus != undefined && (
                 <BonusProtestDialog appState={appState} bonus={bonus} cycle={cycle} />
@@ -1013,7 +1163,7 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
                             <div className="mq-ph-fold">
                                 <div ref={foldRef} className="mq-ph-clamp">
                                     <span className="mq-ph-label">ANSWER: </span>
-                                    <FormattedText segments={answerWords} />
+                                    <PhoneText text={answer.trimStart()} gameFormat={gameFormat} />
                                 </div>
                                 {isLongAnswer && (
                                     <button
@@ -1026,8 +1176,15 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
                                 )}
                             </div>
                             {answerOpen && (
-                                <div className="mq-ph-full" style={{ maxHeight: answerHeight }}>
-                                    <Answer text={tossup.answer} />
+                                <div className="mq-ph-full" style={isOpen ? undefined : { maxHeight: answerHeight }}>
+                                    {isAbove && uiState.answerBreakdown === "off" ? (
+                                        <div>
+                                            <span>ANSWER: </span>
+                                            <PhoneText text={answer.trimStart()} gameFormat={gameFormat} />
+                                        </div>
+                                    ) : (
+                                        <Answer text={tossup.answer} />
+                                    )}
                                     <button className="mq-ph-link" aria-label="Fold the answer line" onClick={toggleAnswer}>
                                         Less
                                     </button>
@@ -1037,7 +1194,7 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
                     )}
                 </>
             )}
-            <div className={`mq-ph-bar${waiting != undefined && !isOpen ? " buzzed" : ""}`}>
+            <div ref={barRef} className={`mq-ph-bar${waiting != undefined && !isOpen ? " buzzed" : ""}`}>
                 <div className="mq-ph-status" role="status">
                     <b>{status}</b>
                     {last != undefined && <span className="mq-ph-last">{last}</span>}
@@ -1091,12 +1248,10 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
                         move(() => CycleChooserController.next(appState));
                     })}
                 >
-                    {isTurning ? "Next page" : nextLabel}
-                    {isTurning && (
-                        <small>
-                            {pages.page + 1} of {pages.count}
-                        </small>
+                    {isLeaving && (
+                        <i aria-hidden="true" style={{ animationDuration: `${leaving?.afterInMs ?? 0}ms` }} />
                     )}
+                    <span>{isTurning ? "Next page" : nextLabel}</span>
                 </button>
             </div>
             {isOpen && tossup != undefined && (
@@ -1137,7 +1292,10 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
                             onChange={sure(() => setPlayer(undefined))}
                             onClear={sure(clear)}
                             onClose={closeMenu}
-                            onMove={(index) => tapWord(index)}
+                            onMove={(index) => {
+                                steppedTo.current = index;
+                                tapWord(index);
+                            }}
                             onRule={sure((isCorrect: boolean) => rule(isCorrect))}
                         />
                     )}

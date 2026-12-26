@@ -76,6 +76,11 @@ export function parseFormattedText(text: string, options?: IFormattingOptions): 
         ]);
     }
 
+    for (const [start, end] of pronunciationGuideMarkers) {
+        text = joinMarker(text, start, true);
+        text = joinMarker(text, end, false);
+    }
+
     const readerDirectives: string[] | undefined = options.readerDirectives ?? defaultReaderDirectives;
 
     let bolded = false;
@@ -332,6 +337,26 @@ export function splitFormattedTextIntoWords(text: string, options?: IFormattingO
     }
 
     return splitFormattedText;
+}
+
+/**
+ * A packet that formats its guides can have a tag in the middle of a marker: `(“<b>guide</b>”<b>)</b>`. Moves the tag to
+ * the outside, or the guide would never end and everything after it would be part of it.
+ */
+function joinMarker(text: string, marker: string, tagsFirst: boolean): string {
+    if (marker.length < 2) {
+        return text;
+    }
+
+    const tags = "((?:<\\/?(?:em|req|b|u|sub|sup)>)*)";
+    return text.replace(
+        new RegExp(Array.from(marker).map(escapeRegExp).join(tags), "gi"),
+        (...groups: unknown[]): string => {
+            const moved: string = groups.slice(1, marker.length).join("");
+            const joined: string = String(groups[0]).replace(/<[^>]*>/g, "");
+            return tagsFirst ? moved + joined : joined + moved;
+        }
+    );
 }
 
 // Taken from https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Regular_Expressions#escaping

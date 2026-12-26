@@ -62,13 +62,14 @@ describe("RollCallTests", () => {
 
 describe("PhoneReadingOptionsTests", () => {
     it("Bad or missing settings are the usual ones", () => {
-        const usual = { lineSpacing: 138, layout: "fit", pace: 170, repeatLine: false, swipe: true };
+        const usual = { lineSpacing: 138, answerSize: 0, layout: "fit", pace: 170, repeatLine: false, swipe: true };
         expect(cleanReadingOptions({})).to.deep.equal(usual);
         expect(cleanReadingOptions(null)).to.deep.equal(usual);
         expect(cleanReadingOptions({ lineSpacing: 9999, pace: 1, autoScroll: true })).to.deep.equal({
             // As it was kept before there were pages
             layout: "scroll",
             lineSpacing: 218,
+            answerSize: 0,
             pace: 90,
             repeatLine: false,
             swipe: true,

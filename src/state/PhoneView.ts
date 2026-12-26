@@ -21,6 +21,11 @@ export const smallestLineSpacing = 118;
 export const largestLineSpacing = 218;
 export const lineSpacingStep = 20;
 
+// Pixels more or less than the usual answer line
+export const smallestAnswerSize = -4;
+export const largestAnswerSize = 12;
+export const answerSizeStep = 2;
+
 // Words a minute
 export const usualPace = 170;
 export const slowestPace = 90;
@@ -36,6 +41,9 @@ export type ReadingLayout = "fit" | "scroll" | "pages";
 /** How the question is laid out and moves, as the reader set it on this device */
 export interface IReadingOptions {
     lineSpacing: number;
+
+    /** How much larger or smaller than usual the answer line is, in pixels */
+    answerSize: number;
 
     layout: ReadingLayout;
 
@@ -69,6 +77,7 @@ export function cleanReadingOptions(
         typeof value === "number" && Number.isFinite(value) ? Math.max(least, Math.min(most, Math.round(value))) : usual;
     return {
         lineSpacing: within(options?.lineSpacing, smallestLineSpacing, largestLineSpacing, usualLineSpacing),
+        answerSize: within(options?.answerSize, smallestAnswerSize, largestAnswerSize, 0),
         layout:
             options?.layout === "fit" || options?.layout === "scroll" || options?.layout === "pages"
                 ? options.layout

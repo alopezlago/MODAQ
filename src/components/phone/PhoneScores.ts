@@ -6,6 +6,9 @@ export function signed(points: number): string {
     return points > 0 ? `+${points}` : points < 0 ? `−${-points}` : "0";
 }
 
+/** Points as a total: "−5", with a real minus sign */
+export const plain = (points: number): string => String(points).replace("-", "−");
+
 /** What each player has scored on tossups */
 export function getPlayerPoints(game: GameState): (player: Player) => number {
     const points: Map<string, number> = new Map();

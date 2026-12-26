@@ -247,25 +247,11 @@ export const PhoneRule = observer(function PhoneRule(props: IPhoneRuleProps): JS
             <div className="mq-ph-rule">
                 {!props.compact && (
                     <div className="mq-ph-near">
-                        {[wordIndex - 1, wordIndex, wordIndex + 1].map((index) => {
-                            const text: string | undefined = words[index];
-                            const isMark: boolean = index === wordIndex;
-                            return (
-                                <button
-                                    key={index}
-                                    className={isMark ? "on" : undefined}
-                                    disabled={text == undefined}
-                                    aria-label={
-                                        text == undefined
-                                            ? "No word"
-                                            : `${isMark ? "Buzzed on" : "Move the buzz to"} ${text}`
-                                    }
-                                    onClick={() => (isMark ? undefined : props.onMove(index))}
-                                >
-                                    {text ?? ""}
-                                </button>
-                            );
-                        })}
+                        <Step by={-1} wordIndex={wordIndex} count={words.length} onMove={props.onMove} />
+                        <span role="status" aria-label={`Buzzed on ${words[wordIndex] ?? ""}`}>
+                            {words[wordIndex] ?? ""}
+                        </span>
+                        <Step by={1} wordIndex={wordIndex} count={words.length} onMove={props.onMove} />
                     </div>
                 )}
                 <div className="mq-ph-verdict">
@@ -291,7 +277,7 @@ export interface IPhoneRuleProps {
     /** Every buzzable word, the end marker included */
     words: string[];
 
-    /** No room for the neighboring words */
+    /** No room for moving a word at a time */
     compact: boolean;
 
     /** What they were ruled already, when it's being changed */
@@ -302,4 +288,74 @@ export interface IPhoneRuleProps {
     onClose: () => void;
     onMove: (wordIndex: number) => void;
     onRule: (isCorrect: boolean) => void;
+}
+
+// Held this long, it keeps going
+const repeatAfterInMs = 400;
+const repeatEveryInMs = 130;
+
+/** Moves the buzz a word back or on, and keeps moving while it's held */
+function Step(props: {
+    by: 1 | -1;
+    wordIndex: number;
+    count: number;
+    onMove: (wordIndex: number) => void;
+}): JSX.Element {
+    const { by, count } = props;
+    const latest = React.useRef(props);
+    latest.current = props;
+    const timer: React.MutableRefObject<number | undefined> = React.useRef(undefined);
+    // The click at the end of a hold isn't one more
+    const hasRepeated: React.MutableRefObject<boolean> = React.useRef(false);
+    const stop = (): void => window.clearTimeout(timer.current);
+    const step = (): void => {
+        const to: number = latest.current.wordIndex + latest.current.by;
+        if (to >= 0 && to < latest.current.count) {
+            latest.current.onMove(to);
+        }
+    };
+    const repeat = (): void => {
+        hasRepeated.current = true;
+        step();
+        timer.current = window.setTimeout(repeat, repeatEveryInMs);
+    };
+    React.useEffect(() => stop, []);
+    const to: number = props.wordIndex + by;
+    return (
+        <button
+            aria-label={by < 0 ? "Back a word" : "On a word"}
+            // Not disabled, which would lose a finger that's holding it
+            aria-disabled={to < 0 || to >= count}
+            onPointerDown={(event) => {
+                hasRepeated.current = false;
+                stop();
+                if (event.button > 0) {
+                    return;
+                }
+
+                // The menu may move out from under the finger
+                event.currentTarget.setPointerCapture?.(event.pointerId);
+                timer.current = window.setTimeout(repeat, repeatAfterInMs);
+            }}
+            onPointerUp={stop}
+            onPointerCancel={stop}
+            onContextMenu={(event) => event.preventDefault()}
+            onClick={() => {
+                if (!hasRepeated.current) {
+                    step();
+                }
+
+                hasRepeated.current = false;
+            }}
+        >
+            <svg width="12" height="20" viewBox="0 0 12 20" aria-hidden="true">
+                <path
+                    d={by < 0 ? "M10 2L2 10l8 8" : "M2 2l8 8-8 8"}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="3"
+                />
+            </svg>
+        </button>
+    );
 }

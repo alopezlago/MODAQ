@@ -1379,6 +1379,24 @@ describe("FormattedTextParserTests", () => {
                 false,
             ]);
         });
+        it("A guide ends though a tag splits its closing marker", () => {
+            const text =
+                "by Lope de Vega (“<b><em>LOH-pay day VAY-guh</em></b>”<b><em>)</em></b>. For <b>10 points</b> each:";
+            const segments = FormattedTextParser.parseFormattedText(text, {
+                pronunciationGuideMarkers: GameFormats.ACFGameFormat.pronunciationGuideMarkers,
+            });
+            const textOf = (pronunciation: boolean): string =>
+                segments
+                    .filter((segment) => (segment.pronunciation === true) === pronunciation)
+                    .map((segment) => segment.text)
+                    .join("");
+            expect(textOf(true)).to.equal("(“LOH-pay day VAY-guh”)");
+            expect(textOf(false)).to.equal("by Lope de Vega . For 10 points each:");
+            expect(segments.filter((segment) => segment.bolded).map((segment) => segment.text)).to.deep.equal([
+                "LOH-pay day VAY-guh",
+                "10 points",
+            ]);
+        });
         it("Anchors don't change the word count", () => {
             const withAnchors: number = FormattedTextParser.splitFormattedTextIntoWords(
                 'Denis <pg>Diderot</pg> ("DID-er-OW") edited this work.'

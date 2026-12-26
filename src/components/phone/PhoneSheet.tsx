@@ -11,12 +11,12 @@ import { GameState } from "../../state/GameState";
 import * as PhoneView from "../../state/PhoneView";
 import { largestSizeChange, smallestSizeChange } from "../../state/PhoneView";
 import { UIState } from "../../state/UIState";
-import { getPlayerPoints } from "./PhoneScores";
+import { getPlayerPoints, plain } from "./PhoneScores";
+import { PhoneScoresheet } from "./PhoneScoresheet";
 
 // On the desktop page only: the phone view draws the question its own way, and there are no keys to set
 const desktopOnly: ReadonlySet<string> = new Set([
     "tossupAndBonus",
-    "pronunciationGuides",
     "experimentalViewOptions",
     "layout",
     "darkMode",
@@ -37,10 +37,11 @@ export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps):
     const [fromScore, setFromScore] = React.useState(false);
     const [openedAt] = React.useState(() => Date.now());
     const sheetRef: React.MutableRefObject<HTMLDivElement | null> = React.useRef(null);
+    const [isScoresheet, setIsScoresheet] = React.useState(false);
     const depth: number = path.length;
     React.useEffect(() => {
         sheetRef.current?.scrollTo(0, 0);
-    }, [depth]);
+    }, [depth, isScoresheet]);
 
     React.useEffect(() => {
         const onKeyDown = (event: KeyboardEvent): void => {
@@ -59,7 +60,8 @@ export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps):
         ...menus
             .filter((menu) => menu.key === "view")
             .flatMap((menu) => menu.subMenuProps?.items ?? [])
-            .filter((item) => item.itemType == undefined),
+            // It has its own button, under the score
+            .filter((item) => item.itemType == undefined && (item.key !== "scoresheet" || host?.hideScore === true)),
         ...menus.filter((menu) => menu.key !== "actions" && menu.key !== "view"),
     ];
 
@@ -104,6 +106,11 @@ export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps):
                                 return;
                             }
 
+                            if (item.key === "scoresheet") {
+                                setIsScoresheet(true);
+                                return;
+                            }
+
                             // Its dialog, if it has one, comes up over the question
                             if (!item.canCheck || item.key.startsWith("protest")) {
                                 props.onClose();
@@ -121,16 +128,30 @@ export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps):
         </div>
     );
 
+    const goTo = (action: () => void) => (): void => {
+        props.onMove(action);
+        props.onClose();
+    };
     let body: JSX.Element;
-    if (title != undefined) {
+    if (isScoresheet) {
         body = (
             <>
-                <button className="mq-ph-row mq-ph-back" style={{ borderTop: 0 }} onClick={() => setPath(path.length === 2 && path[0] === "player" && fromScore ? [] : path.slice(0, -1))}>
-                    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-                        <path d="M9 2L4 7l5 5" fill="none" stroke="currentColor" strokeWidth="2.5" />
-                    </svg>
-                    <span>{title}</span>
-                </button>
+                <Back title="Scoresheet" onClick={() => setIsScoresheet(false)} />
+                <PhoneScoresheet
+                    appState={appState}
+                    onGoTo={(index) => goTo(() => uiState.setCycleIndex(index))()}
+                />
+            </>
+        );
+    } else if (title != undefined) {
+        body = (
+            <>
+                <Back
+                    title={title}
+                    onClick={() =>
+                        setPath(path.length === 2 && path[0] === "player" && fromScore ? [] : path.slice(0, -1))
+                    }
+                />
                 {rowList}
             </>
         );
@@ -138,10 +159,6 @@ export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps):
         const pointsOf = getPlayerPoints(game);
         const scores: number[] = game.finalScore ?? [];
         const onBonus: boolean = CycleChooserController.isOnBonus(appState);
-        const goTo = (action: () => void) => (): void => {
-            props.onMove(action);
-            props.onClose();
-        };
         body = (
             <>
                 {host?.links != undefined && host.links.length > 0 && (
@@ -201,6 +218,11 @@ export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps):
                               })}
                     </div>
                 )}
+                {host?.hideScore !== true && (
+                    <button className="mq-ph-btn" onClick={() => setIsScoresheet(true)}>
+                        Scoresheet
+                    </button>
+                )}
                 {game.protestsMatter && <div>A protest could change who wins.</div>}
                 <div className="mq-ph-set">
                     <button
@@ -251,6 +273,25 @@ export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps):
                     </button>
                 </div>
                 <div className="mq-ph-set">
+                    <span>Answer size</span>
+                    <button
+                        className="mq-ph-btn"
+                        aria-label="Smaller answer"
+                        disabled={reading.answerSize <= PhoneView.smallestAnswerSize}
+                        onClick={() => props.onReadingChange({ answerSize: reading.answerSize - PhoneView.answerSizeStep })}
+                    >
+                        −
+                    </button>
+                    <button
+                        className="mq-ph-btn"
+                        aria-label="Larger answer"
+                        disabled={reading.answerSize >= PhoneView.largestAnswerSize}
+                        onClick={() => props.onReadingChange({ answerSize: reading.answerSize + PhoneView.answerSizeStep })}
+                    >
+                        +
+                    </button>
+                </div>
+                <div className="mq-ph-set">
                     <span>Line spacing</span>
                     <button
                         className="mq-ph-btn"
@@ -268,6 +309,26 @@ export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps):
                     >
                         +
                     </button>
+                </div>
+                <div className="mq-ph-set">
+                    <span>Pronunciation guides</span>
+                    <div className="mq-ph-seg" role="radiogroup" aria-label="Pronunciation guides">
+                        {[false, true].map((isAbove) => (
+                            <button
+                                key={String(isAbove)}
+                                className={uiState.pronunciationGuidesAbove === isAbove ? "on" : undefined}
+                                role="radio"
+                                aria-checked={uiState.pronunciationGuidesAbove === isAbove}
+                                onClick={() => {
+                                    if (uiState.pronunciationGuidesAbove !== isAbove) {
+                                        uiState.togglePronunciationGuidesAbove();
+                                    }
+                                }}
+                            >
+                                {isAbove ? "Above" : "After"}
+                            </button>
+                        ))}
+                    </div>
                 </div>
                 <div className="mq-ph-set">
                     <span>
@@ -427,7 +488,16 @@ export function flatten(items: IContextualMenuItem[]): IContextualMenuItem[] {
     });
 }
 
-const plain = (points: number): string => String(points).replace("-", "−");
+function Back(props: { title: string; onClick: () => void }): JSX.Element {
+    return (
+        <button className="mq-ph-row mq-ph-back" style={{ borderTop: 0 }} onClick={props.onClick}>
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                <path d="M9 2L4 7l5 5" fill="none" stroke="currentColor" strokeWidth="2.5" />
+            </svg>
+            <span>{props.title}</span>
+        </button>
+    );
+}
 
 function Arrow(): JSX.Element {
     return (
