@@ -704,6 +704,489 @@ describe("FormattedTextParserTests", () => {
                 },
             ]);
         });
+        it("Pronunciation guide with italicized closing paren", () => {
+            const textToFormat = "word (“guide”<em>)</em> next";
+            const result: IFormattedText[] = FormattedTextParser.parseFormattedText(textToFormat, {
+                pronunciationGuideMarkers: GameFormats.ACFGameFormat.pronunciationGuideMarkers,
+            });
+            expect(result).to.deep.equal([
+                {
+                    text: "word ",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+                {
+                    text: "(“guide”",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: ")",
+                    bolded: false,
+                    emphasized: true,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: " next",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+            ]);
+        });
+        it("Pronunciation guide with emphasis ending between closing quote and paren", () => {
+            const textToFormat = "word <em>(“guide”</em>) next";
+            const result: IFormattedText[] = FormattedTextParser.parseFormattedText(textToFormat, {
+                pronunciationGuideMarkers: GameFormats.ACFGameFormat.pronunciationGuideMarkers,
+            });
+            expect(result).to.deep.equal([
+                {
+                    text: "word ",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+                {
+                    text: "(“guide”",
+                    bolded: false,
+                    emphasized: true,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: ")",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: " next",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+            ]);
+        });
+        it("Pronunciation guide with italicized closing quote", () => {
+            const textToFormat = "word (“guide<em>”</em>) next";
+            const result: IFormattedText[] = FormattedTextParser.parseFormattedText(textToFormat, {
+                pronunciationGuideMarkers: GameFormats.ACFGameFormat.pronunciationGuideMarkers,
+            });
+            expect(result).to.deep.equal([
+                {
+                    text: "word ",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+                {
+                    text: "(“guide",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: "”",
+                    bolded: false,
+                    emphasized: true,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: ")",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: " next",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+            ]);
+        });
+        it("Pronunciation guide with italicized opening paren", () => {
+            const textToFormat = "word <em>(</em>“guide”) next";
+            const result: IFormattedText[] = FormattedTextParser.parseFormattedText(textToFormat, {
+                pronunciationGuideMarkers: GameFormats.ACFGameFormat.pronunciationGuideMarkers,
+            });
+            expect(result).to.deep.equal([
+                {
+                    text: "word ",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+                {
+                    text: "(",
+                    bolded: false,
+                    emphasized: true,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: "“guide”)",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: " next",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+            ]);
+        });
+        it("Pronunciation guide with both opening and closing markers split across tags", () => {
+            const textToFormat = "word <em>(</em>“guide”<em>)</em> next";
+            const result: IFormattedText[] = FormattedTextParser.parseFormattedText(textToFormat, {
+                pronunciationGuideMarkers: GameFormats.ACFGameFormat.pronunciationGuideMarkers,
+            });
+            expect(result).to.deep.equal([
+                {
+                    text: "word ",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+                {
+                    text: "(",
+                    bolded: false,
+                    emphasized: true,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: "“guide”",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: ")",
+                    bolded: false,
+                    emphasized: true,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: " next",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+            ]);
+        });
+        it("Pronunciation guide with nested tags between closing quote and paren", () => {
+            const textToFormat = "word (“guide”<b><em>)</em></b> next";
+            const result: IFormattedText[] = FormattedTextParser.parseFormattedText(textToFormat, {
+                pronunciationGuideMarkers: GameFormats.ACFGameFormat.pronunciationGuideMarkers,
+            });
+            expect(result).to.deep.equal([
+                {
+                    text: "word ",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+                {
+                    text: "(“guide”",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: ")",
+                    bolded: true,
+                    emphasized: true,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: " next",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+            ]);
+        });
+        it("Pronunciation guide with mixed quotes and split closing formatting", () => {
+            const textToFormat = 'word ("guide”<em>)</em> next';
+            const result: IFormattedText[] = FormattedTextParser.parseFormattedText(textToFormat, {
+                pronunciationGuideMarkers: GameFormats.ACFGameFormat.pronunciationGuideMarkers,
+            });
+            expect(result).to.deep.equal([
+                {
+                    text: "word ",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+                {
+                    text: '("guide”',
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: ")",
+                    bolded: false,
+                    emphasized: true,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: " next",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+            ]);
+        });
+        it("Reader directive split across formatting tag", () => {
+            const textToFormat = "This <em>(</em>Emphasize) is";
+            const result: IFormattedText[] = FormattedTextParser.parseFormattedText(textToFormat, {
+                pronunciationGuideMarkers: ["[", "]"],
+            });
+            expect(result).to.deep.equal([
+                {
+                    text: "This ",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+                {
+                    text: "(",
+                    bolded: false,
+                    emphasized: true,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: "Emphasize)",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: " is",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+            ]);
+        });
+        it("Stray closing pronunciation marker is ignored", () => {
+            const textToFormat = 'foo ") bar';
+            const result: IFormattedText[] = FormattedTextParser.parseFormattedText(textToFormat, {
+                pronunciationGuideMarkers: GameFormats.ACFGameFormat.pronunciationGuideMarkers,
+            });
+            expect(result).to.deep.equal([
+                {
+                    text: 'foo ") bar',
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+            ]);
+        });
+        it("Identical start and end pronunciation markers toggle", () => {
+            const textToFormat = "Say /hello/ now.";
+            const result: IFormattedText[] = FormattedTextParser.parseFormattedText(textToFormat, {
+                pronunciationGuideMarkers: ["/", "/"],
+            });
+            expect(result).to.deep.equal([
+                {
+                    text: "Say ",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+                {
+                    text: "/hello/",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: " now.",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+            ]);
+        });
+        it("Empty pronunciation markers still allow reader directives", () => {
+            const textToFormat = "Read (pause) carefully";
+            const result: IFormattedText[] = FormattedTextParser.parseFormattedText(textToFormat, {
+                pronunciationGuideMarkers: ["", ""],
+            });
+            expect(result).to.deep.equal([
+                {
+                    text: "Read ",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+                {
+                    text: "(pause)",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+                {
+                    text: " carefully",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+            ]);
+        });
+        it("Unclosed pronunciation guide extends to end of text", () => {
+            const textToFormat = 'word ("guide next';
+            const result: IFormattedText[] = FormattedTextParser.parseFormattedText(textToFormat, {
+                pronunciationGuideMarkers: GameFormats.ACFGameFormat.pronunciationGuideMarkers,
+            });
+            expect(result).to.deep.equal([
+                {
+                    text: "word ",
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: false,
+                },
+                {
+                    text: '("guide next',
+                    bolded: false,
+                    emphasized: false,
+                    underlined: false,
+                    subscripted: false,
+                    superscripted: false,
+                    pronunciation: true,
+                },
+            ]);
+        });
     });
     describe("splitFormattedTextIntoWords", () => {
         it("No tags", () => {
@@ -1277,6 +1760,67 @@ describe("FormattedTextParserTests", () => {
                     },
                     {
                         text: "word",
+                        bolded: false,
+                        emphasized: false,
+                        underlined: false,
+                        subscripted: false,
+                        superscripted: false,
+                        pronunciation: false,
+                    },
+                ],
+            ]);
+        });
+        it("Words after pronunciation guide with italicized closing paren remain non-pronunciation", () => {
+            const text = "word (“guide”<em>)</em> junction next";
+            const result: IFormattedText[][] = FormattedTextParser.splitFormattedTextIntoWords(text, {
+                pronunciationGuideMarkers: GameFormats.ACFGameFormat.pronunciationGuideMarkers,
+            });
+            expect(result).to.deep.equal([
+                [
+                    {
+                        text: "word",
+                        bolded: false,
+                        emphasized: false,
+                        underlined: false,
+                        subscripted: false,
+                        superscripted: false,
+                        pronunciation: false,
+                    },
+                ],
+                [
+                    {
+                        text: "(“guide”",
+                        bolded: false,
+                        emphasized: false,
+                        underlined: false,
+                        subscripted: false,
+                        superscripted: false,
+                        pronunciation: true,
+                    },
+                    {
+                        text: ")",
+                        bolded: false,
+                        emphasized: true,
+                        underlined: false,
+                        subscripted: false,
+                        superscripted: false,
+                        pronunciation: true,
+                    },
+                ],
+                [
+                    {
+                        text: "junction",
+                        bolded: false,
+                        emphasized: false,
+                        underlined: false,
+                        subscripted: false,
+                        superscripted: false,
+                        pronunciation: false,
+                    },
+                ],
+                [
+                    {
+                        text: "next",
                         bolded: false,
                         emphasized: false,
                         underlined: false,

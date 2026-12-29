@@ -90,6 +90,25 @@ describe("PacketStateTests", () => {
             expect(formattedSecondWord.underlined).to.be.false;
             expect(formattedSecondWord.pronunciation).to.be.false;
         });
+        it("formattedQuestionText keeps words clickable after split-formatted pronunciation guide", () => {
+            const tossup: Tossup = new Tossup("word (“guide”<em>)</em> junction (*) next", "Answer");
+            const words: PacketState.ITossupWord[] = tossup.getWords(GameFormats.PACEGameFormat);
+
+            expect(words[0].canBuzzOn).to.be.true;
+            expect(words[1].canBuzzOn).to.be.false;
+            expect(words[2].canBuzzOn).to.be.true;
+            if (words[2].canBuzzOn) {
+                expect(words[2].wordIndex).to.equal(1);
+            }
+            expect(words[3].canBuzzOn).to.be.false;
+            expect(words[4].canBuzzOn).to.be.true;
+            if (words[4].canBuzzOn) {
+                expect(words[4].wordIndex).to.equal(2);
+            }
+
+            expect(tossup.getPointsAtPosition(GameFormats.PACEGameFormat, 1)).to.equal(20);
+            expect(tossup.getPointsAtPosition(GameFormats.PACEGameFormat, 2)).to.equal(10);
+        });
     });
 
     // Need tests for getBonusWords?

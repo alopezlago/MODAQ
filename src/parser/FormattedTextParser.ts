@@ -40,6 +40,13 @@ export interface IFormattingOptions {
     readerDirectives?: string[];
 }
 
+const formattingTagRegex = /<\/?(?:em|req|b|u|sub|sup)>/gi;
+
+interface IPlainTextRange {
+    start: number;
+    end: number;
+}
+
 /**
  * Takes text with formatting tags and turns it into an array of texts with formatting information included, such as
  * which words are bolded.
@@ -50,14 +57,12 @@ export interface IFormattingOptions {
  * bolded, underlined, etc.
  */
 export function parseFormattedText(text: string, options?: IFormattingOptions): IFormattedText[] {
-    const result: IFormattedText[] = [];
-
     if (text == undefined) {
-        return result;
+        return [];
     }
 
     options = options ?? {};
-    const pronunciationGuideMarkers: [[string, string]] = [
+    const pronunciationGuideMarkers: [string, string][] = [
         options.pronunciationGuideMarkers ?? defaultPronunciationGuideMarkers,
     ];
 
@@ -76,63 +81,53 @@ export function parseFormattedText(text: string, options?: IFormattingOptions): 
         ]);
     }
 
-    const readerDirectives: string[] | undefined = options.readerDirectives ?? defaultReaderDirectives;
+    const readerDirectives: string[] = options.readerDirectives ?? defaultReaderDirectives;
+    const segments: IFormattedText[] = parseFormattingTags(text);
+    if (segments.length === 0) {
+        return [];
+    }
+
+    const plainText: string = segments.map((segment) => segment.text).join("");
+    const pronunciationRanges: IPlainTextRange[] = findPronunciationRanges(
+        plainText,
+        pronunciationGuideMarkers,
+        readerDirectives
+    );
+
+    return applyPronunciationRanges(segments, pronunciationRanges);
+}
+
+function parseFormattingTags(text: string): IFormattedText[] {
+    const result: IFormattedText[] = [];
 
     let bolded = false;
     let emphasized = false;
     let underlined = false;
     let subscripted = false;
     let superscripted = false;
-    let pronunciation = false;
     let startIndex = 0;
 
-    let extraTags = "";
-    for (const pronunciationGuideMarker of pronunciationGuideMarkers) {
-        extraTags += `|${escapeRegExp(pronunciationGuideMarker[0])}|${escapeRegExp(pronunciationGuideMarker[1])}`;
-    }
-
-    if (readerDirectives) {
-        extraTags += `|${readerDirectives.map((directive) => escapeRegExp(directive)).join("|")}`;
-    }
-
-    // If we need to support older browswers, use RegExp, exec, and a while loop. See
+    // If we need to support older browsers, use RegExp, exec, and a while loop. See
     // https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/matchAll
-    const matchIterator: IterableIterator<RegExpMatchArray> = text.matchAll(
-        new RegExp(`<\\/?em>|<\\/?req>|<\\/?b>|<\\/?u>|<\\/?sub>|<\\/?sup>${extraTags}`, "gi")
-    );
+    const matchIterator: IterableIterator<RegExpMatchArray> = text.matchAll(formattingTagRegex);
 
     for (const match of matchIterator) {
-        // For the end of the pronunciation guide, we want to include it in the string, so add it to the current slice
-        // TODO: Do we need to do this with reader directives?
         const tag: string = match[0];
-        const normalizedTag: string = tag.toLowerCase();
-        let tagInTextLength = 0;
-        for (const pronunciationGuideMarker of pronunciationGuideMarkers) {
-            if (normalizedTag === pronunciationGuideMarker[1].toLowerCase()) {
-                tagInTextLength = pronunciationGuideMarker[1].length;
-                break;
-            }
-        }
-
         const matchIndex: number = match.index ?? 0;
 
-        const slice: string = text.substring(startIndex, matchIndex + tagInTextLength);
-        if (slice.length > 0) {
-            const formattedSlice: IFormattedText = {
-                text: text.substring(startIndex, matchIndex + tagInTextLength),
+        if (matchIndex > startIndex) {
+            result.push({
+                text: text.substring(startIndex, matchIndex),
                 bolded,
                 emphasized,
                 underlined,
                 subscripted,
                 superscripted,
-                pronunciation,
-            };
-            result.push(formattedSlice);
+                pronunciation: false,
+            });
         }
 
-        // Once we got the slice of text, toggle the attribute for the next slice
-        let skipTag = true;
-        switch (normalizedTag) {
+        switch (tag.toLowerCase()) {
             case "<em>":
                 emphasized = true;
                 break;
@@ -172,47 +167,10 @@ export function parseFormattedText(text: string, options?: IFormattingOptions): 
                 superscripted = false;
                 break;
             default:
-                let pronunciationGuideMatched = false;
-                for (const pronunciationGuideMarker of pronunciationGuideMarkers) {
-                    if (normalizedTag === pronunciationGuideMarker[0].toLowerCase()) {
-                        skipTag = false;
-                        pronunciation = true;
-                        pronunciationGuideMatched = true;
-                    } else if (normalizedTag === pronunciationGuideMarker[1].toLowerCase()) {
-                        pronunciation = false;
-                        pronunciationGuideMatched = true;
-                    }
-                }
-
-                if (pronunciationGuideMatched) {
-                    break;
-                }
-
-                if (readerDirectives.some((directive) => directive.trim().toLowerCase() === normalizedTag)) {
-                    // Treat it like a pronunciation guide for this one specific word
-                    const readerDirectiveText: IFormattedText = {
-                        text: tag,
-                        bolded,
-                        emphasized,
-                        underlined,
-                        subscripted,
-                        superscripted,
-                        pronunciation: true,
-                    };
-                    result.push(readerDirectiveText);
-                    break;
-                }
-
                 throw `Unknown match: ${tag}`;
         }
 
-        // Skip the tag, since we don't want it in the text. In some cases we want it (start of pronunciation guide), so
-        // don't skip it in those cases.
-        if (skipTag) {
-            startIndex = matchIndex + tag.length;
-        } else {
-            startIndex = matchIndex;
-        }
+        startIndex = matchIndex + tag.length;
     }
 
     if (startIndex < text.length) {
@@ -223,8 +181,136 @@ export function parseFormattedText(text: string, options?: IFormattingOptions): 
             underlined,
             subscripted,
             superscripted,
-            pronunciation,
+            pronunciation: false,
         });
+    }
+
+    return result;
+}
+
+function findPronunciationRanges(
+    plainText: string,
+    pronunciationGuideMarkers: [string, string][],
+    readerDirectives: string[]
+): IPlainTextRange[] {
+    const activeMarkers: [string, string][] = pronunciationGuideMarkers.filter(
+        (marker) => marker[0].length > 0 && marker[1].length > 0
+    );
+    const markerPatterns: string[] = [];
+    for (const marker of activeMarkers) {
+        markerPatterns.push(escapeRegExp(marker[0]), escapeRegExp(marker[1]));
+    }
+
+    for (const directive of readerDirectives) {
+        if (directive.length > 0) {
+            markerPatterns.push(escapeRegExp(directive));
+        }
+    }
+
+    if (markerPatterns.length === 0) {
+        return [];
+    }
+
+    const ranges: IPlainTextRange[] = [];
+    let pronunciationStart: number | undefined = undefined;
+    const matchIterator: IterableIterator<RegExpMatchArray> = plainText.matchAll(
+        new RegExp(markerPatterns.join("|"), "gi")
+    );
+
+    for (const match of matchIterator) {
+        const tag: string = match[0];
+        const normalizedTag: string = tag.toLowerCase();
+        const matchIndex: number = match.index ?? 0;
+
+        let isStartMarker = false;
+        let isEndMarker = false;
+        for (const marker of activeMarkers) {
+            if (normalizedTag === marker[0].toLowerCase()) {
+                isStartMarker = true;
+            }
+            if (normalizedTag === marker[1].toLowerCase()) {
+                isEndMarker = true;
+            }
+        }
+
+        if (pronunciationStart === undefined) {
+            if (isStartMarker) {
+                pronunciationStart = matchIndex;
+            } else if (
+                !isEndMarker &&
+                readerDirectives.some((directive) => directive.trim().toLowerCase() === normalizedTag)
+            ) {
+                // Treat it like a pronunciation guide for this one specific word
+                ranges.push({ start: matchIndex, end: matchIndex + tag.length });
+            }
+        } else if (isEndMarker) {
+            ranges.push({ start: pronunciationStart, end: matchIndex + tag.length });
+            pronunciationStart = undefined;
+        }
+    }
+
+    if (pronunciationStart !== undefined && pronunciationStart < plainText.length) {
+        ranges.push({ start: pronunciationStart, end: plainText.length });
+    }
+
+    return ranges;
+}
+
+function applyPronunciationRanges(segments: IFormattedText[], ranges: IPlainTextRange[]): IFormattedText[] {
+    if (ranges.length === 0) {
+        return segments;
+    }
+
+    const result: IFormattedText[] = [];
+    let segmentOffset = 0;
+    let rangeIndex = 0;
+
+    for (const segment of segments) {
+        const segmentStart: number = segmentOffset;
+        const segmentEnd: number = segmentOffset + segment.text.length;
+        let cursor: number = segmentStart;
+
+        while (rangeIndex < ranges.length && ranges[rangeIndex].end <= segmentStart) {
+            rangeIndex++;
+        }
+
+        while (rangeIndex < ranges.length && ranges[rangeIndex].start < segmentEnd) {
+            const range: IPlainTextRange = ranges[rangeIndex];
+            if (range.start > cursor) {
+                result.push({
+                    ...segment,
+                    text: segment.text.substring(cursor - segmentStart, range.start - segmentStart),
+                    pronunciation: false,
+                });
+                cursor = range.start;
+            }
+
+            const overlapEnd: number = Math.min(range.end, segmentEnd);
+            if (overlapEnd > cursor) {
+                result.push({
+                    ...segment,
+                    text: segment.text.substring(cursor - segmentStart, overlapEnd - segmentStart),
+                    pronunciation: true,
+                });
+                cursor = overlapEnd;
+            }
+
+            if (range.end <= segmentEnd) {
+                rangeIndex++;
+            } else {
+                break;
+            }
+        }
+
+        if (cursor < segmentEnd) {
+            result.push({
+                ...segment,
+                text: segment.text.substring(cursor - segmentStart),
+                pronunciation: false,
+            });
+        }
+
+        segmentOffset = segmentEnd;
     }
 
     return result;
