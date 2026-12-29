@@ -627,6 +627,14 @@ function getViewSubMenuItems(appState: AppState): ICommandBarItemProps[] {
             checked: !uiState.hidePronunciationAnchors,
             onClick: () => uiState.togglePronunciationAnchors(),
         },
+        {
+            key: "repeatPronunciationGuides",
+            text: "Repeat guides on every mention",
+            title: "When a question gives a pronunciation guide once, show it wherever the question says that word or name again, like the parts of a bonus whose lead-in has the guide.",
+            canCheck: true,
+            checked: uiState.repeatPronunciationGuides,
+            onClick: () => uiState.toggleRepeatPronunciationGuides(),
+        },
         divider("pronunciationDivider1"),
         header("pronunciationPlacementHeader", "Show guides"),
         {

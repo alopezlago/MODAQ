@@ -22,6 +22,8 @@ import { BonusProtestDialog } from "./dialogs/BonusProtestDialog";
 import { AppState } from "../state/AppState";
 import { FormattedText } from "./FormattedText";
 import { ProsodyBonusText } from "./ProsodyBonusText";
+import { useBonusText } from "./useBonusText";
+import { IBonusText } from "./RepeatedGuides";
 import type { IFormattedText } from "../parser/IFormattedText";
 import { PostQuestionMetadata } from "./PostQuestionMetadata";
 
@@ -31,10 +33,11 @@ export const BonusQuestion = observer(function BonusQuestion(props: IBonusQuesti
     const throwOutClickHandler: () => void = () => {
         BonusQuestionController.throwOutBonus(props.appState, props.cycle, props.bonusIndex);
     };
+    const bonusText: IBonusText = useBonusText(props.appState, props.bonus);
     const formattedLeadin: IFormattedText[] = React.useMemo(
         () =>
-            PacketState.getBonusWords(`${props.bonusIndex + 1}. ${props.bonus.leadin}`, props.appState.activeGame.gameFormat),
-        [props.bonusIndex, props.bonus.leadin, props.appState.activeGame.gameFormat]
+            PacketState.getBonusWords(`${props.bonusIndex + 1}. ${bonusText.leadin}`, props.appState.activeGame.gameFormat),
+        [props.bonusIndex, bonusText.leadin, props.appState.activeGame.gameFormat]
     );
     // Read here, not inside the theme consumer below, which mobx doesn't track
     const prosodyOn: boolean = props.appState.uiState.prosody !== "off";
@@ -64,9 +67,9 @@ export const BonusQuestion = observer(function BonusQuestion(props: IBonusQuesti
 
         // Because the bonus text has the scrollbar, and StackItem doesn't have a ref field, we have to get it manually
         // from the DOM. We can't use a class name because it keeps changing, so we have to use an ID.
-        const bonusText: HTMLElement | null = document.getElementById(bonusQuestionTextId);
-        if (bonusText != null) {
-            bonusText.scrollTop = 0;
+        const bonusElement: HTMLElement | null = document.getElementById(bonusQuestionTextId);
+        if (bonusElement != null) {
+            bonusElement.scrollTop = 0;
         }
     }
 
@@ -77,6 +80,7 @@ export const BonusQuestion = observer(function BonusQuestion(props: IBonusQuesti
             <BonusQuestionPart
                 key={index}
                 bonusPart={bonusPartProps}
+                question={bonusText.parts[index]}
                 cycle={props.cycle}
                 gameFormat={props.appState.activeGame.gameFormat}
                 partNumber={index + 1}
@@ -107,7 +111,7 @@ export const BonusQuestion = observer(function BonusQuestion(props: IBonusQuesti
                                     {prosodyOn ? (
                                         <ProsodyBonusText
                                             className={classes.bonusLeadin}
-                                            text={props.bonus.leadin}
+                                            text={bonusText.leadin}
                                             prefix={`${props.bonusIndex + 1}. `}
                                             gameFormat={props.appState.activeGame.gameFormat}
                                             disabled={disabled}

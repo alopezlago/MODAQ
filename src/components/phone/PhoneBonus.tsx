@@ -6,6 +6,8 @@ import { AppState } from "../../state/AppState";
 import { Cycle } from "../../state/Cycle";
 import { IGameFormat } from "../../state/IGameFormat";
 import { Bonus, BonusPart } from "../../state/PacketState";
+import { IBonusText } from "../RepeatedGuides";
+import { useBonusText } from "../useBonusText";
 import { PhoneText } from "./PhoneGuides";
 
 // An answer line this long gets the full width under the buttons
@@ -20,19 +22,21 @@ export function isPartMarked(part: IBonusAnswerPart | undefined): boolean {
 export const PhoneBonus = observer(function PhoneBonus(props: IPhoneBonusProps): JSX.Element {
     const { bonus, cycle } = props;
     const gameFormat: IGameFormat = props.appState.activeGame.gameFormat;
+    const bonusText: IBonusText = useBonusText(props.appState, bonus);
     // The part being read: the first with no ruling
     const current: number = bonus.parts.findIndex((_, index) => !isPartMarked(cycle.bonusAnswer?.parts[index]));
     return (
         <>
             {bonus.leadin !== "" && (
                 <div className="mq-ph-leadin">
-                    <PhoneText text={bonus.leadin} gameFormat={gameFormat} />
+                    <PhoneText text={bonusText.leadin} gameFormat={gameFormat} />
                 </div>
             )}
             {bonus.parts.map((part, index) => (
                 <PhoneBonusPart
                     key={index}
                     part={part}
+                    question={bonusText.parts[index]}
                     index={index}
                     answer={cycle.bonusAnswer?.parts[index]}
                     receivingTeam={cycle.bonusAnswer?.receivingTeamName ?? ""}
@@ -160,7 +164,7 @@ const PhoneBonusPart = observer(function PhoneBonusPart(props: IPhoneBonusPartPr
         <div className="mq-ph-part" data-part={index}>
             <div>
                 <b>{label}</b>
-                <PhoneText text={part.question} gameFormat={props.gameFormat} />
+                <PhoneText text={props.question} gameFormat={props.gameFormat} />
             </div>
             <div className={`mq-ph-part-answer${isWide ? " wide" : ""}`}>
                 {isWide && marks}
@@ -188,6 +192,8 @@ const PhoneBonusPart = observer(function PhoneBonusPart(props: IPhoneBonusPartPr
 
 interface IPhoneBonusPartProps {
     part: BonusPart;
+    /** The part's text as it's shown, which can repeat guides from the rest of the bonus */
+    question: string;
     index: number;
     answer: IBonusAnswerPart | undefined;
     receivingTeam: string;

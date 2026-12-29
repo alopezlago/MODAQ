@@ -87,8 +87,8 @@ export const BonusQuestionPart = observer(function BonusQuestionPart(props: IBon
     // Read here, not inside the theme consumer below, which mobx doesn't track
     const prosodyOn: boolean = appState.uiState.prosody !== "off";
     const bonusPartText: IFormattedText[] = React.useMemo(
-        () => PacketState.getBonusWords(props.bonusPart.question, props.gameFormat),
-        [props.bonusPart.question, props.gameFormat]
+        () => PacketState.getBonusWords(props.question, props.gameFormat),
+        [props.question, props.gameFormat]
     );
 
     // TODO: We should try to resize the checkbox's box to match the font size
@@ -112,7 +112,7 @@ export const BonusQuestionPart = observer(function BonusQuestionPart(props: IBon
                                 {props.bonusPart.difficultyModifier}]{" "}
                                 {prosodyOn ? (
                                     <ProsodyBonusText
-                                        text={props.bonusPart.question}
+                                        text={props.question}
                                         gameFormat={props.gameFormat}
                                         disabled={props.disabled}
                                     />
@@ -175,6 +175,8 @@ export interface IBonusQuestionPartProps {
     disabled: boolean;
     gameFormat: IGameFormat;
     partNumber: number;
+    /** The part's text as it's shown, which can repeat guides from the rest of the bonus */
+    question: string;
     teamNames: string[];
 }
 

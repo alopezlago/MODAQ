@@ -1,22 +1,23 @@
 import * as React from "react";
 import { observer } from "mobx-react-lite";
 
-import * as FormattedTextParser from "../../parser/FormattedTextParser";
 import * as PacketState from "../../state/PacketState";
 import { IFormattedText } from "../../parser/IFormattedText";
 import { useAppState } from "../../contexts/StateContext";
 import { IGameFormat } from "../../state/IGameFormat";
 import { ITossupWord } from "../../state/PacketState";
 import { UIState } from "../../state/UIState";
-import { buildReadingLayout, guideSyllables, IGuidedUnit, ReadingUnit } from "../ClueLines";
+import { guideSyllables, IGuidedUnit, ReadingUnit } from "../ClueLines";
 import { FormattedText } from "../FormattedText";
+import { toReadingUnits } from "../RepeatedGuides";
 import { respellingToIpa } from "../RespellingToIpa";
 
 /** What changes how much room the pronunciation guides take */
 export function getGuideKey(uiState: UIState): string {
-    return uiState.pronunciationGuidesAbove
+    const placement: string = uiState.pronunciationGuidesAbove
         ? `above/${uiState.pronunciationGuideAboveSize}/${uiState.pronunciationGuidesIpa}`
         : "after";
+    return `${placement}/${uiState.repeatPronunciationGuides}`;
 }
 
 /** Words with their pronunciation guide small above them. Only the line it's on grows to make room. */
@@ -81,7 +82,7 @@ export const PhoneText = observer(function PhoneText(props: { text: string; game
     const { text, gameFormat } = props;
     const isAbove: boolean = uiState.pronunciationGuidesAbove;
     const units: ReadingUnit[] | undefined = React.useMemo(() => {
-        const all: ReadingUnit[] = isAbove ? toUnits(text, gameFormat) : [];
+        const all: ReadingUnit[] = isAbove ? toReadingUnits(text, gameFormat) : [];
         return all.some((unit) => unit.kind === "guided") ? all : undefined;
     }, [text, gameFormat, isAbove]);
     const segments: IFormattedText[] = React.useMemo(() => PacketState.getBonusWords(text, gameFormat), [text, gameFormat]);
@@ -120,16 +121,3 @@ export const PhoneText = observer(function PhoneText(props: { text: string; game
         </>
     );
 });
-
-function toUnits(text: string, gameFormat: IGameFormat): ReadingUnit[] {
-    const words: ITossupWord[] = FormattedTextParser.splitFormattedTextIntoWords(text, {
-        pronunciationGuideMarkers: gameFormat.pronunciationGuideMarkers,
-    })
-        .filter((word) => word.some((segment) => segment.text.trim() !== ""))
-        .map((word, index) =>
-            word[0].pronunciation === true
-                ? { word, textIndex: index, nonWordIndex: index, canBuzzOn: false }
-                : { word, textIndex: index, wordIndex: index, isLastWord: false, canBuzzOn: true }
-        );
-    return buildReadingLayout(words, []).units;
-}

@@ -60,7 +60,7 @@ export interface IReadingLayout {
     end: ITossupWord | undefined;
 }
 
-function wordText(word: ITossupWord): string {
+export function wordText(word: ITossupWord): string {
     return word.word.map((segment) => segment.text).join("");
 }
 
@@ -68,7 +68,7 @@ function isGuideWord(word: ITossupWord): boolean {
     return !word.canBuzzOn && word.word.length > 0 && word.word[0].pronunciation === true;
 }
 
-function isAnchoredWord(word: ITossupWord): boolean {
+export function isAnchoredWord(word: ITossupWord): boolean {
     return word.word.some((segment) => segment.pronunciationTarget === true && !segment.pronunciation);
 }
 
@@ -236,7 +236,7 @@ function claimWords(units: ReadingUnit[], guide: string): { words: ITossupWord[]
 }
 
 // Lowercase words that sit inside a name: "Theo van Doesburg", "Leonardo da Vinci"
-const nameParticles: Set<string> = new Set("van von de da di du del della der den la le al ibn bin y".split(" "));
+export const nameParticles: Set<string> = new Set("van von de da di du del della der den la le al ibn bin y".split(" "));
 // Capitalized, but not part of the name a guide is for: "The Wampanoag", "King Oeneus", "Mount Hiei"
 const notInName: Set<string> = new Set(
     (
@@ -247,7 +247,7 @@ const notInName: Set<string> = new Set(
 );
 
 // Words a guide's span never reaches back over: "whose isothiocyanate (“EYE-soh-thy-uh SYE-uh-nayt”)" covers one word
-const smallWords: Set<string> = new Set(
+export const smallWords: Set<string> = new Set(
     (
         "the a an this these that those his her its their our my your whose which who whom what " +
         "and or but nor of in on at to for from by with as into onto upon is are was were be been has have had " +
@@ -295,7 +295,7 @@ export function symbolKind(text: string): SymbolKind {
 }
 
 /** A rough syllable count: groups of vowels, at least one */
-function syllablesOf(text: string): number {
+export function syllablesOf(text: string): number {
     const groups: RegExpMatchArray | null = text.toLowerCase().match(/[aeiouyàáâãäåæèéêëìíîïòóôõöøùúûüýÿœ]+/g);
     return Math.max(1, groups?.length ?? 0);
 }

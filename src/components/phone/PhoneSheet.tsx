@@ -330,6 +330,12 @@ export const PhoneSheet = observer(function PhoneSheet(props: IPhoneSheetProps):
                         ))}
                     </div>
                 </div>
+                <Switch
+                    label="Repeat guides"
+                    detail="On every mention, not only the first."
+                    isOn={uiState.repeatPronunciationGuides}
+                    onChange={() => uiState.toggleRepeatPronunciationGuides()}
+                />
                 <div className="mq-ph-set">
                     <span>
                         Long questions

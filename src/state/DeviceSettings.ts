@@ -35,6 +35,7 @@ export const deviceLocalUiSettings: readonly string[] = [
     "pronunciationGuidesAbove",
     "pronunciationGuideAboveSize",
     "pronunciationGuidesIpa",
+    "repeatPronunciationGuides",
     "scrollToBonusOnCorrect",
     "moderatorShortcuts",
     "answerBreakdown",

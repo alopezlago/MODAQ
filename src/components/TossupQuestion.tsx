@@ -34,6 +34,7 @@ import {
     IReadingLayout,
     ReadingUnit,
 } from "./ClueLines";
+import { getWordsWithRepeatedGuides } from "./RepeatedGuides";
 import { respellingToIpa } from "./RespellingToIpa";
 import {
     IProsodyColors,
@@ -77,7 +78,9 @@ export const TossupQuestion = observer(function TossupQuestion(props: IQuestionP
         .filter((buzz) => buzz.tossupIndex === props.tossupNumber - 1)
         .map((buzz) => buzz.marker.position);
 
-    const words: ITossupWord[] = props.tossup.getWords(props.appState.activeGame.gameFormat);
+    const words: ITossupWord[] = props.appState.uiState.repeatPronunciationGuides
+        ? getWordsWithRepeatedGuides(props.tossup, gameFormat)
+        : props.tossup.getWords(gameFormat);
 
     // Experimental: each word drawn the way it's said (see Prosody.ts). getWords makes new word objects on every
     // call, so the layout is worked out from these ones, each render; it's a pass over a few hundred words.

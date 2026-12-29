@@ -29,6 +29,7 @@ import { ReaderFollowerIndicator } from "../ReaderFollowerIndicator";
 import { useReaderFollower } from "../useReaderFollower";
 import { isPartMarked, PhoneBonus } from "./PhoneBonus";
 import { IWho, PhonePick, PhoneRule } from "./PhoneBuzzMenu";
+import { getWordsWithRepeatedGuides } from "../RepeatedGuides";
 import { getGuideKey, GuidedWords, PhoneText } from "./PhoneGuides";
 import { IBox, IMenuPlacement, nearestBox, placeMenu, isClearOfWord } from "./PhoneMenuPlacement";
 import { signed } from "./PhoneScores";
@@ -101,7 +102,14 @@ export const PhoneReader = observer(function PhoneReader(): JSX.Element {
 
     useReaderFollower(appState, cycle, tossup, bonusIndex);
 
-    const words: ITossupWord[] = React.useMemo(() => tossup?.getWords(gameFormat) ?? [], [tossup, gameFormat]);
+    const isRepeating: boolean = uiState.repeatPronunciationGuides;
+    const words: ITossupWord[] = React.useMemo(() => {
+        if (tossup == undefined) {
+            return [];
+        }
+
+        return isRepeating ? getWordsWithRepeatedGuides(tossup, gameFormat) : tossup.getWords(gameFormat);
+    }, [tossup, gameFormat, isRepeating]);
     const wordTexts: string[] = React.useMemo(
         () =>
             words

@@ -207,6 +207,9 @@ export class UIState {
     // Those guides shown in IPA, converted from the packet's respelling
     public pronunciationGuidesIpa: boolean;
 
+    // Show a guide on every mention of its word in the question, not only where the packet has it (RepeatedGuides.ts)
+    public repeatPronunciationGuides: boolean;
+
     // When true, marking a tossup correct scrolls the bonus to the top of the view
     public scrollToBonusOnCorrect: boolean;
 
@@ -374,6 +377,7 @@ export class UIState {
         this.pronunciationGuidesAbove = false;
         this.pronunciationGuideAboveSize = 0.75;
         this.pronunciationGuidesIpa = false;
+        this.repeatPronunciationGuides = true;
         this.scrollToBonusOnCorrect = false;
         this.moderatorShortcuts = resolveShortcuts(undefined);
         this.answerBreakdown = "off";
@@ -1042,6 +1046,10 @@ export class UIState {
     public setPronunciationGuideAboveSize(size: number): void {
         // A bad stored value shouldn't make the guides vanish or swamp the line
         this.pronunciationGuideAboveSize = Number.isFinite(size) ? Math.max(0.5, Math.min(1.5, size)) : 0.75;
+    }
+
+    public toggleRepeatPronunciationGuides(): void {
+        this.repeatPronunciationGuides = !this.repeatPronunciationGuides;
     }
 
     public togglePronunciationGuidesIpa(): void {
