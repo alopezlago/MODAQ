@@ -17,7 +17,8 @@ import { Cycle } from "../state/Cycle";
 import { Bonus, Tossup } from "../state/PacketState";
 import { Player } from "../state/TeamState";
 import { AppState } from "../state/AppState";
-import { IBonusProtestEvent, ITossupAnswerEvent, ITossupProtestEvent } from "../state/Events";
+import { IBonusProtestEvent, IProtestDetails, ITossupAnswerEvent, ITossupProtestEvent } from "../state/Events";
+import { protestNatures } from "../state/CustomProtest";
 import { useAppState } from "../contexts/StateContext";
 import { StatusDisplayType } from "../state/StatusDisplayType";
 import { ReaderFollower } from "../speech/ReaderFollower";
@@ -1001,6 +1002,20 @@ function onProtestTossupClick(
     uiState.setPendingTossupProtest(teamName, tossupIndex, item.data.buzz.marker.position);
 }
 
+// The optional fields, with one line for each of the ones that were filled in
+function getProtestDetailsText(protest: IProtestDetails): string {
+    const details: [string, string | undefined][] = [
+        ["Nature", protest.nature === "other" ? protest.natureOther : protest.nature && protestNatures[protest.nature]],
+        ["Opposing Team's Response", protest.opposingResponse],
+        ["Point Swing", protest.swing && `${protest.swing.min} to ${protest.swing.max}`],
+    ];
+
+    return details
+        .filter(([, value]) => value != undefined && value !== "")
+        .map(([label, value]) => `\n* **${label}**: ${value}`)
+        .join("");
+}
+
 function buildCopyTossupProtestInfoText(appState: AppState, cycle: Cycle, protest: ITossupProtestEvent): string {
     const game: GameState = appState.activeGame;
     const uiState: UIState = appState.uiState;
@@ -1022,7 +1037,7 @@ function buildCopyTossupProtestInfoText(appState: AppState, cycle: Cycle, protes
             ? "Incorrect"
             : "Correct"
         }
-* **Justification**: ${protest.reason}`;
+* **Justification**: ${protest.reason}${getProtestDetailsText(protest)}`;
 }
 
 function buildCopyBonusProtestInfoText(appState: AppState, cycle: Cycle, protest: IBonusProtestEvent): string {
@@ -1041,7 +1056,7 @@ function buildCopyBonusProtestInfoText(appState: AppState, cycle: Cycle, protest
             ? "Incorrect"
             : "Correct"
         }
-* **Justification**: ${protest.reason}`;
+* **Justification**: ${protest.reason}${getProtestDetailsText(protest)}`;
 }
 
 function copyProtestInfo(uiState: UIState, protestInfo: string): void {

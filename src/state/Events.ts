@@ -1,5 +1,6 @@
 import { IPlayer } from "./TeamState";
 import { IBuzzMarker } from "./IBuzzMarker";
+import { IProtestSwing, ProtestNature } from "./CustomProtest";
 
 // TODO: Consider folding IBonusAnswerEvent into ITossupAnswerEvent, so we don't need to keep two events in sync. We
 // could do a union type where the bonusAnswer only exists if marker.correct is true. We'd probably have to fold the
@@ -72,7 +73,18 @@ export type PlayerChangeEvent = IPlayerJoinsEvent | IPlayerLeavesEvent | ISubsti
 
 // TODO: Consider adding a "note" or "free" event, that can tell the TD something special about this cycle
 
-interface IProtestEvent {
+// Not in older versions, and optional unless the host collects protests
+export interface IProtestDetails {
+    nature?: ProtestNature;
+    natureOther?: string;
+    opposingResponse?: string;
+    swing?: IProtestSwing;
+
+    // Set once the protest was submitted to the host. Those protests can't be edited, only withdrawn.
+    protestId?: string;
+}
+
+interface IProtestEvent extends IProtestDetails {
     questionIndex: number;
     reason: string;
     teamName: string;

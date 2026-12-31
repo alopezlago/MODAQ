@@ -28,11 +28,9 @@ export const TossupProtestDialog = observer(function TossupProtestDialog(
     return (
         <ProtestDialogBase
             appState={props.appState}
-            autoFocusOnGivenAnswer={true}
-            givenAnswer={uiState.pendingTossupProtestEvent.givenAnswer}
             hideDialog={hideDialogHandler}
             onSubmit={submitHandler}
-            reason={uiState.pendingTossupProtestEvent.reason}
+            target={{ type: "tossup", cycle: props.cycle, event: uiState.pendingTossupProtestEvent }}
             visibilityStatus={ModalVisibilityStatus.TossupProtest}
         />
     );

@@ -1,6 +1,8 @@
 import React from "react";
 import { observer } from "mobx-react-lite";
 
+import { useAppState } from "../../contexts/StateContext";
+import { AppState } from "../../state/AppState";
 import { Cycle } from "../../state/Cycle";
 import { ITossupProtestEvent } from "../../state/Events";
 import { CycleItem } from "./CycleItem";
@@ -8,7 +10,13 @@ import { CycleItem } from "./CycleItem";
 export const TossupProtestCycleItem = observer(function TossupProtestCycleItem(
     props: ITossupProtestCycleItemProps
 ): JSX.Element {
+    const appState: AppState = useAppState();
     const deleteHandler = () => {
+        if (appState.uiState.isSubmittedProtest(props.protest)) {
+            appState.uiState.showRemoveTossupProtestDialog(props.cycle, props.protest.teamName);
+            return;
+        }
+
         props.cycle.removeTossupProtest(props.protest.teamName);
     };
 
