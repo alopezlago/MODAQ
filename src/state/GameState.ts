@@ -1,4 +1,4 @@
-import { computed, observable, action, makeObservable, when } from "mobx";
+import { computed, observable, action, makeObservable, reaction } from "mobx";
 import { format } from "mobx-sync";
 
 import * as GameFormats from "./GameFormats";
@@ -76,12 +76,13 @@ export class GameState {
         this.gameFormat = GameFormats.UndefinedGameFormat;
         this.hasUpdates = false;
 
-        // Once we've filled out all the cycles, then add the update handlers to all of the cycles. This is needed
-        // because we can't do this when getting data from deserialized cycles (no access to this in the decorator)
-        when(
-            () => this.cycles.length >= this.gameFormat.regulationTossupCount,
-            () => {
-                for (const cycle of this.cycles) {
+        // Restoring a saved game replaces all of the cycles, and we can't add the update handlers when deserializing them
+        // (no access to this in the decorator). That can happen after a packet has already filled out the cycles, so add
+        // the handlers whenever the cycles change instead of only the first time.
+        reaction(
+            () => this.cycles.slice(),
+            (cycles) => {
+                for (const cycle of cycles) {
                     cycle.setUpdateHandler(() => this.markUpdateNeeded());
                 }
             }
