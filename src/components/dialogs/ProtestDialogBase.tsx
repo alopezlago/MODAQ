@@ -104,12 +104,6 @@ export const ProtestDialogBase = observer(function ProtestDialogBase(props: IPro
             minWidth="min(640px, 95vw)"
         >
             <Stack tokens={stackTokens}>
-                {customProtest != undefined ? (
-                    <MessageBar messageBarType={MessageBarType.info} isMultiline={true}>
-                        Don&apos;t use team or player names. Write &quot;protesting team&quot;, &quot;opposing
-                        team&quot;, and &quot;controlling team&quot; instead.
-                    </MessageBar>
-                ) : undefined}
                 <ProtestSummary {...props} disabled={disabled} />
                 <TextField
                     inputClassName="protest-given-answer"
@@ -141,6 +135,12 @@ export const ProtestDialogBase = observer(function ProtestDialogBase(props: IPro
                         errorMessage={problems.natureOther}
                         disabled={disabled}
                     />
+                ) : undefined}
+                {customProtest != undefined ? (
+                    <MessageBar messageBarType={MessageBarType.info} isMultiline={true}>
+                        Don&apos;t use team or player names. Write &quot;protesting team&quot;, &quot;opposing
+                        team&quot;, and &quot;controlling team&quot; instead.
+                    </MessageBar>
                 ) : undefined}
                 <TextField
                     inputClassName="protest-reason"
@@ -190,7 +190,7 @@ export const ProtestDialogBase = observer(function ProtestDialogBase(props: IPro
                 {customProtest != undefined ? (
                     <div>
                         <Checkbox
-                            label="I have read all information in this form to both teams, and both teams are satisfied with it. This is the only information the protest committee will receive."
+                            label="I have read all information in this form to both teams, and both teams are satisfied with it."
                             checked={form.readBackConfirmed}
                             onChange={(ev, checked) => setForm({ ...form, readBackConfirmed: checked === true })}
                             disabled={disabled}
